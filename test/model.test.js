@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, bargains, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
+import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, teamTicket, bargains, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
 
 test('lois de probabilité', () => {
   assert.ok(Math.abs(cdf(0) - .5) < 1e-6 && Math.abs(cdf(1.96) - .975) < 1e-3);
@@ -54,4 +54,10 @@ test('lignes et cotes du bookmaker', () => {
   assert.equal(blend(.7, null), .7);
   assert.ok(Math.abs(blend(.7, .6) - .62) < 1e-9 && implied(1.5) < 1 / 1.5);
   assert.deepEqual([verdict(1.1), verdict(1.02), verdict(.9)], ['good', 'edge', 'bad']);
+});
+test('ticket équipes : les deux victoires les plus probables, bilan rejoué', () => {
+  assert.deepEqual(teamTicket([{ team: 'A', p: .6 }, { team: 'B', p: .8 }, { team: 'C', p: .7 }]).map(x => x.team), ['B', 'C']);
+  const g = { ...games[0], odds: { h: 1.5, a: 2.8 } }, lost = { ...g, id: 'z', h: 'LAL', a: 'GS', hs: 10, as: 20, box: [] };
+  assert.deepEqual(backtest({ players, games: [g, { ...g, id: 'y', h: 'LAL', a: 'GS' }] }).ticket, { n: 1, hit: 1, back: 2.25 });
+  assert.deepEqual(backtest({ players, games: [g, lost] }).ticket, { n: 1, hit: 0, back: 0 });
 });

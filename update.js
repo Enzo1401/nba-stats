@@ -190,7 +190,7 @@ export async function update({ full = true, log = console.log } = {}) {
 
   db.games = [...games.values()].sort((x, y) => x.date.localeCompare(y.date) || x.id.localeCompare(y.id));
   // Bilan du modèle sur la saison, calculé ici une fois pour toutes les visites.
-  if (full || n || !db.track) db.track = backtest(db);
+  if (full || n || !db.track?.ticket) db.track = backtest(db);
   db.updated = new Date().toISOString();
   await mkdir(new URL('.', FILE), { recursive: true });
   // Un match par ligne ; écriture atomique pour qu'un visiteur ne lise jamais un fichier tronqué.

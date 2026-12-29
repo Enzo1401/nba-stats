@@ -101,16 +101,24 @@ export const blend = (p, market) => (market == null ? p : .2 * p + .8 * market);
 export const evening = d => new Date(Date.parse(d) - 10 * 36e5).toISOString().slice(0, 10); // soirée américaine
 // Qui voit juste le vainqueur, du modèle ou du marché ? Saison rejouée sans jamais utiliser un résultat futur.
 export function backtest(db, warm = 100) {
-  const S = newState(db.players), res = { games: 0, model: 0, market: 0 };
+  const S = newState(db.players), res = { games: 0, model: 0, market: 0, ticket: { n: 0, hit: 0, back: 0 } }, nights = new Map();
   let seen = 0;
   for (const g of db.games) {
     if (!g.counts || !g.done || !g.box) continue;
+    const x = winner(g), night = evening(g.date);
+    if (x) nights.set(night, [...(nights.get(night) ?? []), { ...x, ok: (x.team === g.h) === (g.hs > g.as) }]);
     const m = marketHome(g.odds);
     if (seen++ >= warm && m != null) {
       const w = g.hs > g.as;
       res.games++; res.model += (predictGame(S, g).pHome > .5) === w; res.market += (m > .5) === w;
     }
     learn(S, g);
+  }
+  for (const wins of nights.values()) {
+    const t = teamTicket(wins);
+    if (t.length < 2) continue;
+    res.ticket.n++;
+    if (t.every(x => x.ok)) { res.ticket.hit++; res.ticket.back += t.reduce((a, x) => a * x.o, 1); }
   }
   return res;
 }
@@ -126,6 +134,8 @@ export function winner(g) {
   const [team, p, k] = home >= .5 ? [g.h, home, 'h'] : [g.a, 1 - home, 'a'];
   return { team, g: g.id, k: 'win', t: 1, p, o: g.betclic?.[k] ?? g.odds[k], by: g.betclic ? 'Betclic' : g.odds.by };
 }
+// Ticket équipes : les deux vainqueurs les plus probables. À trois et plus, il passe moins d'un soir sur deux.
+export const teamTicket = wins => [...wins].sort((a, b) => b.p - a.p).slice(0, 2);
 // Cote trop généreuse de Betclic, d'un côté ou de l'autre, par rapport au marché.
 export function bargains(g) {
   const home = marketHome(g.odds);
