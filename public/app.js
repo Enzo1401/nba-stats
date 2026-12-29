@@ -1,4 +1,5 @@
 import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
+import { refresh } from './live.js';
 import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, chanceNow, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
 const main = document.getElementById('main'), tip = document.getElementById('tip');
@@ -392,7 +393,7 @@ function bets() {
   const night = evening(gs[0].date), pub = H.findLast(e => e.night === night && e.wins), t = teamTicket(pub?.wins ?? gs.map(winner).filter(Boolean)), bt = tr?.ticket;
   const [n, ft] = formTable(gs), has = gs.some(g => g.betclic);
   return [`<div class="hero band">${court}<h1>Prédictions, soirée du ${day(night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="sub">Un ticket d’équipes et les joueurs en grande forme, sur ${plural(gs.length, 'match')}.</p></div>
-    <section class="band soft"><div class="cols2"><div><h2>Ticket équipes</h2><p style="margin-top:12px">Les deux victoires les plus probables de la soirée. ${pub ? `Enregistré le ${day(pub.at, { day: 'numeric', month: 'long' })} à ${hour(pub.at)} et figé depuis.` : 'Version provisoire, figée dans les 12 heures avant le premier match.'}</p>${bt?.n ? `<p style="margin-top:12px">Rejoué depuis le début de la saison, ce ticket est passé ${bt.hit} fois sur ${bt.n}, soit ${pc(bt.hit / bt.n)}. 10 € misés chaque soir en rendaient ${f2(10 * bt.back / bt.n)} € en moyenne.</p>` : ''}<p style="margin-top:12px">Ne le jouez que si la cote totale de votre bookmaker atteint la cote minimale.</p></div>${t.length > 1 ? ticketCard({ night, ticket: t }) : '<p class="note">Les cotes de la soirée ne sont pas encore publiées.</p>'}</div></section>
+    <section class="band soft"><div class="cols2"><div><h2>Ticket équipes</h2><p style="margin-top:12px">Les deux victoires les plus probables de la soirée. ${pub ? `Enregistré le ${day(pub.at, { day: 'numeric', month: 'long' })} à ${hour(pub.at)} et figé depuis.` : 'Version provisoire, figée dans les 12 heures avant le premier match.'}</p>${bt?.n ? `<p style="margin-top:12px">Rejoué depuis le début de la saison, ce ticket est passé ${bt.hit} fois sur ${bt.n}, soit ${pc(bt.hit / bt.n)}. 10 € misés chaque soir en rendaient ${f2(10 * bt.back / bt.n)} € en moyenne.</p>` : ''}<p style="margin-top:12px">Ne le jouez que si la cote totale de votre bookmaker atteint la cote minimale.${db.betclicAt ? ` Cotes Betclic relevées à ${hour(db.betclicAt)}.` : ''}</p></div>${t.length > 1 ? ticketCard({ night, ticket: t }) : '<p class="note">Les cotes de la soirée ne sont pas encore publiées.</p>'}</div></section>
     <section class="band"><h2 style="margin-bottom:14px">Joueurs en grande forme</h2>${formCards(gs, 12)}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>
     <section class="band soft"><h2>Par statistique</h2><div class="filters" style="margin-top:14px"><label>Statistique<select id="fstat">${statOptions(ui.fstat)}</select></label><label>Match<select id="fgame">${options([['', 'Toute la soirée'], ...gs.map(g => [g.id, `${TEAMS[g.a].name} à ${TEAMS[g.h].name}`])], ui.fgame)}</select></label></div>
       ${n ? ft : '<p class="wait">Aucun joueur au-dessus de sa moyenne avec ces filtres.</p>'}
@@ -583,27 +584,57 @@ function render() {
   const nav = document.querySelector('nav'), on = nav.querySelector('[aria-current]');
   if (on) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - 40;
 }
+let base, liveAt = 0;
+function use(next) {
+  const same = db && JSON.stringify([db.injuries, db.betclicAt, db.games]) === JSON.stringify([next.injuries, next.betclicAt, next.games]);
+  G = new Map(next.games.map(g => [g.id, g])); db = next;
+  if (!same) { L = build(db); M = trained(db); }
+  document.getElementById('foot').textContent = `Saison ${db.season - 1}-${db.season}, saison régulière. Données ESPN mises à jour le ${day(db.updated, { day: 'numeric', month: 'long' })} à ${hour(db.updated)}. Site indépendant, sans lien avec la NBA.`;
+  return !same;
+}
+// Données enregistrées par la mise à jour programmée.
 async function load() {
   const r = await fetch('data/season.json', { cache: 'no-cache' });
   if (!r.ok) throw new Error(r.status);
   const next = await r.json();
-  if (next.updated === db?.updated) return false;
+  if (next.updated === base) return false;
   H = await fetch('history.json', { cache: 'no-cache' }).then(x => (x.ok ? x.json() : [])).catch(() => []);
-  G = new Map(next.games.map(g => [g.id, g]));
-  db = next; L = build(db); M = trained(db);
-  document.getElementById('foot').textContent = `Saison ${db.season - 1}-${db.season}, saison régulière. Données ESPN mises à jour le ${day(db.updated, { day: 'numeric', month: 'long' })} à ${hour(db.updated)}. Site indépendant, sans lien avec la NBA.`;
-  return true;
+  base = next.updated; liveAt = 0;
+  // Une version enregistrée avant notre dernière lecture directe attend d'être complétée par la suivante.
+  return db && next.updated < db.updated ? (saved = next, true) : use(next);
+}
+// Puis le navigateur relit lui-même ESPN : le site reste à jour même si la mise à jour programmée tarde.
+let saved = null;
+async function live() {
+  if (Date.now() - liveAt < 12e4) return false;
+  liveAt = Date.now();
+  try { const next = await refresh(saved ?? db); saved = null; return use(next); } catch (e) { console.warn('Lecture directe impossible :', e.message); return false; }
+}
+// Redessine sans perdre le défilement horizontal des tableaux.
+function redraw() {
+  const boxes = () => [...main.querySelectorAll('.scroll')], at = boxes().map(e => e.scrollLeft);
+  render();
+  boxes().forEach((e, i) => { e.scrollLeft = at[i] ?? 0; });
 }
 addEventListener('hashchange', () => { if (db) { render(); scrollTo(0, 0); } });
+let timer, running = false;
 async function tick() {
+  if (running) return;
+  running = true;
   try {
     // Ne pas redessiner pendant une saisie ou un tri au clavier.
     const busy = main.contains(document.activeElement);
-    if (!(db && (busy || document.hidden)) && await load()) render();
+    if (!(db && (busy || document.hidden))) {
+      if (await load()) redraw();
+      if (await live()) redraw();
+    }
   } catch (e) {
     console.error(e);
     if (!db) main.innerHTML = '<p class="wait">Les données ne sont pas encore prêtes. Le premier chargement prend quelques minutes ; la page s’actualisera toute seule.</p>';
   }
-  setTimeout(tick, db ? 60e3 : 5e3);
+  running = false;
+  clearTimeout(timer); timer = setTimeout(tick, db ? 60e3 : 5e3);
 }
+// Au retour sur l'onglet, on relit tout de suite.
+document.addEventListener('visibilitychange', () => { if (db && !document.hidden) tick(); });
 tick();

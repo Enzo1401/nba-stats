@@ -3,20 +3,16 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { TEAMS } from './public/stats.js';
+import { get as read, ymd, parseEvent, parseOdds, parseBox, parseInjuries, merge } from './public/live.js';
 import { backtest, publish, marketHome } from './public/model.js';
 
 const PROPS = id => `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=`;
-const API = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 const HISTORY = new URL('./public/history.json', import.meta.url);
 const FILE = new URL('./public/data/season.json', import.meta.url);
 
 async function get(path) {
   for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(path.startsWith('/') ? API + path : path, { signal: AbortSignal.timeout(20000) });
-      if (!r.ok) throw new Error(`HTTP ${r.status} sur ${path}`);
-      return await r.json();
-    } catch (e) {
+    try { return await read(path); } catch (e) {
       if (i === 2 || e.message.startsWith('HTTP 404')) throw e;
       await new Promise(ok => setTimeout(ok, 1000 * 2 ** i));
     }
@@ -24,41 +20,7 @@ async function get(path) {
 }
 
 export const currentSeason = (d = new Date()) => d.getUTCFullYear() + (d.getUTCMonth() >= 9 ? 1 : 0);
-const ymd = d => d.toISOString().slice(0, 10).replaceAll('-', '');
 
-// Cote américaine (« -230 », « +180 », « EVEN ») en cote décimale européenne.
-export function decimal(us) {
-  const n = /^even$/i.test(us) ? 100 : Number(us);
-  return Number.isFinite(n) && Math.abs(n) >= 100 ? Math.round(100 * (n > 0 ? 1 + n / 100 : 1 + 100 / -n)) / 100 : null;
-}
-// { by, spread (handicap de l'équipe à domicile), total, h, a } ; null si le marché n'est pas ouvert.
-export function parseOdds(list) {
-  const o = list?.find(x => x?.moneyline || x?.overUnder);
-  if (!o) return null;
-  const ml = side => decimal(o.moneyline?.[side]?.close?.odds ?? o.moneyline?.[side]?.open?.odds);
-  return { by: o.provider?.name ?? '', spread: Number.isFinite(o.spread) ? o.spread : null, total: Number.isFinite(o.overUnder) ? o.overUnder : null, h: ml('home'), a: ml('away') };
-}
-
-export function parseEvent(e) {
-  const c = e.competitions[0];
-  const h = c.competitors.find(x => x.homeAway === 'home');
-  const a = c.competitors.find(x => x.homeAway === 'away');
-  const type = e.season?.type;
-  // Hors présaison, All-Star et affiches encore « à déterminer ».
-  if (type === 1 || !TEAMS[h?.team.abbreviation] || !TEAMS[a?.team.abbreviation]) return null;
-  const st = e.status.type;
-  if (/POSTPONED|CANCELED/.test(st.name)) return null;
-  const note = (c.notes ?? []).map(n => n.headline).filter(Boolean).join(' · ');
-  return {
-    id: e.id, date: e.date, state: st.state, done: !!st.completed, detail: st.shortDetail ?? '',
-    h: h.team.abbreviation, a: a.team.abbreviation, hs: Number(h.score) || 0, as: Number(a.score) || 0, note,
-    odds: st.state === 'pre' ? parseOdds(c.odds) : undefined,
-    // La finale de la NBA Cup ne compte ni au classement ni dans les statistiques.
-    counts: type === 2 && !/cup.*(championship|final$)/i.test(note.replace(/semi-?finals?|quarter-?finals?/gi, '')),
-  };
-}
-
-// Ligne : [joueur, équipe, titulaire, min, fgm, fga, 3pm, 3pa, ftm, fta, oreb, dreb, ast, stl, blk, to, pf, +/-]
 const MARKETS = { 'Points': 'pts', 'Rebounds': 'reb', 'Assists': 'ast', '3-Point Field Goals': 'tpm', 'Points + Assists + Rebounds': 'pra', 'Points, Rebounds, and Assists': 'pra' };
 // Paliers cotés par joueur : [joueur, statistique, palier, cote]. DraftKings range parfois un autre marché
 // sous le même nom : une échelle incohérente, ou contraire à la ligne principale, est écartée en entier.
@@ -92,36 +54,6 @@ export function parseBetclic(events, games) {
   }
   return res;
 }
-export function parseBox(summary) {
-  const rows = [], players = {};
-  for (const side of summary.boxscore?.players ?? []) {
-    const st = side.statistics?.[0];
-    const labels = st?.labels ?? st?.names;
-    if (!labels) continue;
-    for (const p of st.athletes ?? []) {
-      if (p.didNotPlay || !p.stats?.length) continue;
-      const v = k => p.stats[labels.indexOf(k)] ?? '0';
-      const n = k => parseInt(v(k), 10) || 0;
-      const pair = k => v(k).split('-').map(x => parseInt(x, 10) || 0);
-      players[p.athlete.id] = { name: p.athlete.displayName, pos: p.athlete.position?.abbreviation ?? '' };
-      rows.push([p.athlete.id, side.team.abbreviation, p.starter ? 1 : 0, n('MIN'), ...pair('FG'), ...pair('3PT'), ...pair('FT'),
-        n('OREB'), n('DREB'), n('AST'), n('STL'), n('BLK'), n('TO'), n('PF'), n('+/-')]);
-    }
-  }
-  return { rows, players };
-}
-
-// { idJoueur: { team, name, out, part, back } }
-export function parseInjuries(feed) {
-  const res = {};
-  for (const i of (feed.injuries ?? []).flatMap(t => t.injuries ?? [])) {
-    const id = i.athlete?.links?.map(l => l.href?.match(/\/id\/(\d+)/)?.[1]).find(Boolean);
-    const team = i.athlete?.team?.abbreviation;
-    if (id && TEAMS[team]) res[id] = { team, name: i.athlete.displayName, out: i.status !== 'Day-To-Day', part: i.details?.type ?? '', back: i.details?.returnDate ?? '' };
-  }
-  return res;
-}
-
 export async function update({ full = true, log = console.log } = {}) {
   const season = currentSeason();
   let db = await readFile(FILE, 'utf8').then(JSON.parse).catch(() => null);
@@ -139,8 +71,7 @@ export async function update({ full = true, log = console.log } = {}) {
     for (const e of events) {
       const g = parseEvent(e);
       const o = old.get(e.id);
-      // Une fois le match lancé, on garde les cotes d'avant-match.
-      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box, ...(g.state === 'pre' && o && { props: o.props, propsAt: o.propsAt, betclic: o.betclic }) });
+      if (g) games.set(g.id, merge(g, o));
       else games.delete(e.id);
     }
   }
@@ -171,10 +102,11 @@ export async function update({ full = true, log = console.log } = {}) {
     } catch (e) { if (!e.message.startsWith('HTTP 404')) log(`Cotes joueurs du match ${g.id} non actualisées : ${e.message}`); }
   }));
 
-  // Cotes Betclic, si une clé est fournie. L'offre gratuite donne 500 appels par mois : un toutes les 2 heures au plus.
+  // Cotes Betclic, si une clé est fournie. L'offre gratuite donne 500 appels par mois :
+  // un toutes les 4 heures, plus un dans l'heure qui précède chaque coup d'envoi.
   // L'erreur ne reprend jamais l'adresse, qui contient la clé.
   const soon = [...games.values()].filter(g => g.counts && g.state === 'pre' && Date.parse(g.date) - Date.now() < 36 * 36e5);
-  if (process.env.ODDS_API_KEY && soon.length && !(Date.now() - db.betclicAt < 7e6)) {
+  if (process.env.ODDS_API_KEY && soon.length && !(Date.now() - db.betclicAt < (soon.some(g => Date.parse(g.date) - Date.now() < 36e5) ? 24e5 : 144e5))) {
     try {
       const r = await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/odds?bookmakers=betclic_fr&markets=h2h&oddsFormat=decimal&apiKey=${encodeURIComponent(process.env.ODDS_API_KEY)}`, { signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('service injoignable'); });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

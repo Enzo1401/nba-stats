@@ -6,7 +6,7 @@ import { extname } from 'node:path';
 import { update } from './update.js';
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
-const FILES = new Set(['/index.html', '/style.css', '/app.js', '/stats.js', '/model.js', '/history.json', '/data/season.json']);
+const FILES = new Set(['/index.html', '/style.css', '/app.js', '/stats.js', '/model.js', '/live.js', '/history.json', '/data/season.json']);
 const PORT = process.env.PORT || 3000;
 
 createServer(async (req, res) => {

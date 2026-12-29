@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEvent, parseBox, parseInjuries, parseOdds, parseProps, parseBetclic, decimal, currentSeason } from '../update.js';
+import { parseProps, parseBetclic, currentSeason } from '../update.js';
+import { parseEvent, parseBox, parseInjuries, parseOdds, decimal, refresh } from '../public/live.js';
 import { build, teamSpan, hits, floor80, lines, line, leaders, playerForm } from '../public/stats.js';
 
 const ev = (o = {}) => ({
@@ -83,4 +84,15 @@ test('cotes Betclic rattachées au bon match', () => {
   const ev = (h, a, ph, pa, key = 'betclic_fr') => ({ home_team: h, away_team: a, commence_time: '2026-12-30T03:40:00Z', bookmakers: [{ key, markets: [{ key: 'h2h', outcomes: [{ name: a, price: pa }, { name: h, price: ph }] }] }] });
   assert.deepEqual(parseBetclic([ev('Los Angeles Lakers', 'Los Angeles Clippers', 2.2, 1.6), ev('Portland Trail Blazers', 'Brooklyn Nets', 1.3, 3.4), ev('Inconnus', 'Brooklyn Nets', 1.3, 3.4)], games), { 1: { h: 2.2, a: 1.6 }, 3: { h: 1.3, a: 3.4 } });
   assert.deepEqual(parseBetclic([ev('Los Angeles Lakers', 'LA Clippers', 2, 1.8, 'autre'), { home_team: 'Los Angeles Lakers' }], games), {});
+});
+test('lecture directe : le navigateur complète les données enregistrées', async () => {
+  const now = Date.parse('2026-12-30T04:00Z'), row = Array(18).fill(1), db = { season: 2027, updated: 'x', players: {}, injuries: { 5: {} }, games: [
+    { id: '1', date: '2026-12-29T00:00Z', state: 'pre', h: 'NY', a: 'LAL', odds: { h: 1.5, a: 2.6 }, betclic: { h: 1.45, a: 2.5 }, props: [] }, { id: 'vieux', date: '2026-11-01T00:00Z', state: 'post', done: true, box: [row] }] };
+  const event = { ...ev(), id: '1', date: '2026-12-29T00:00Z' }; event.competitions[0].status = event.status = { type: { ...event.status.type, name: 'STATUS_FINAL', state: 'post', completed: true } };
+  const asked = [], read = async p => { asked.push(p); return p === '/injuries' ? { injuries: [] } : p.startsWith('/scoreboard') ? { events: [event] } : { boxscore: { players: [{ team: { abbreviation: 'BOS' }, statistics: [{ labels: ['MIN'], athletes: [{ athlete: { id: '9', displayName: 'Z' }, stats: ['30'] }] }] }] } }; };
+  const r = await refresh(db, read, now), g = r.games.find(x => x.id === '1');
+  assert.deepEqual([g.done, g.odds.h, g.betclic, g.box.length, r.players[9].name, r.injuries, r.updated], [true, 1.5, undefined, 1, 'Z', {}, '2026-12-30T04:00:00.000Z']);
+  assert.deepEqual(asked.filter(p => p.startsWith('/s')), ['/scoreboard?limit=500&dates=20261229', '/scoreboard?limit=500&dates=20261230', '/scoreboard?limit=500&dates=20261231', '/summary?event=1']);
+  assert.equal(db.games[0].state, 'pre');
+  await assert.rejects(refresh(db, async () => { throw new Error('panne'); }, now));
 });

@@ -24,8 +24,8 @@ Les données viennent d'une interface publique d'ESPN, non documentée et sans g
 
 ## Cotes
 
-Les cotes de référence (matchs et joueurs) sont celles de DraftKings, publiées par ESPN. Les cotes Betclic des vainqueurs viennent de [The Odds API](https://the-odds-api.com) si le secret GitHub `ODDS_API_KEY` existe (Settings, Secrets and variables, Actions). L’offre gratuite donne 500 appels par mois ; le site en fait un toutes les deux heures au plus. Sans clé, tout le reste fonctionne.
+Les cotes de référence (matchs et joueurs) sont celles de DraftKings, publiées par ESPN. Les cotes Betclic des vainqueurs viennent de [The Odds API](https://the-odds-api.com) si le secret GitHub `ODDS_API_KEY` existe (Settings, Secrets and variables, Actions). L’offre gratuite donne 500 appels par mois ; le site en fait un toutes les quatre heures, plus un dans l’heure qui précède chaque coup d’envoi. Sans clé, tout le reste fonctionne.
 
 ## Mise à jour automatique
 
-`.github/workflows/site.yml` actualise les données toutes les heures et déploie `public/` sur GitHub Pages. À activer une fois : Settings, Pages, Source : « GitHub Actions ».
+`.github/workflows/site.yml` actualise les données deux fois par heure et déploie `public/` sur GitHub Pages. GitHub peut tarder : à l’ouverture puis toutes les deux minutes, le navigateur relit donc lui-même scores, blessures et cotes du marché chez ESPN (`public/live.js`). À activer une fois : Settings, Pages, Source : « GitHub Actions ».
