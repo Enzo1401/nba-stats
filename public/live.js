@@ -88,3 +88,16 @@ export async function refresh(db, read = get, now = Date.now()) {
   }));
   return { ...db, injuries, players, games: [...games.values()].sort((x, y) => x.date.localeCompare(y.date) || x.id.localeCompare(y.id)), updated: new Date(now).toISOString() };
 }
+
+// Match en cours ou terminé : score, quarts-temps, paniers dans l'ordre et feuille de match.
+export function parseMatch(s) {
+  const c = s.header?.competitions?.[0], side = k => c?.competitors?.find(x => x.homeAway === k), h = side('home'), a = side('away'), st = c?.status?.type;
+  if (!h || !a || !st) throw new Error('match illisible');
+  const abbr = { [h.team.id]: h.team.abbreviation, [a.team.id]: a.team.abbreviation }, quarters = x => (x.linescores ?? []).map(q => Number(q.displayValue ?? q.value) || 0);
+  const plays = (s.plays ?? []).filter(p => p.scoringPlay && p.scoreValue > 0).map(p => {
+    const [who, second] = (p.participants ?? []).map(x => x.athlete?.id), type = p.type?.text ?? '';
+    return { id: p.id, team: abbr[p.team?.id], who, by: /assists\)/.test(p.text) ? second : undefined, pts: p.scoreValue, kind: p.scoreValue === 1 ? 'ft' : p.scoreValue === 3 ? 'three' : /dunk/i.test(type) ? 'dunk' : /layup|finger roll/i.test(type) ? 'layup' : 'two', hs: p.homeScore, as: p.awayScore, q: p.period?.number ?? 0, clock: p.clock?.displayValue ?? '' };
+  });
+  const last = plays.at(-1) ?? { hs: 0, as: 0 }, { rows, players } = parseBox(s);
+  return { state: st.state, done: !!st.completed, detail: st.shortDetail ?? '', hs: Number(h.score ?? last.hs) || 0, as: Number(a.score ?? last.as) || 0, qh: quarters(h), qa: quarters(a), plays, box: rows, players };
+}

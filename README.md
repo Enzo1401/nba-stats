@@ -28,4 +28,4 @@ Les cotes de référence (matchs et joueurs) sont celles de DraftKings, publiée
 
 ## Mise à jour automatique
 
-`.github/workflows/site.yml` actualise les données deux fois par heure et déploie `public/` sur GitHub Pages. GitHub peut tarder : à l’ouverture puis toutes les deux minutes, le navigateur relit donc lui-même scores, blessures et cotes du marché chez ESPN (`public/live.js`). À activer une fois : Settings, Pages, Source : « GitHub Actions ».
+`.github/workflows/site.yml` actualise les données deux fois par heure et déploie `public/` sur GitHub Pages. GitHub peut tarder : à l’ouverture puis toutes les deux minutes, le navigateur relit donc lui-même scores, blessures et cotes du marché chez ESPN (`public/live.js`). Pendant les matchs, il relit les scores toutes les 20 secondes, et le fil des paniers du match ouvert toutes les 10 secondes. À activer une fois : Settings, Pages, Source : « GitHub Actions ».

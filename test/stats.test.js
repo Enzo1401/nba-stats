@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseProps, parseBetclic, currentSeason } from '../update.js';
-import { parseEvent, parseBox, parseInjuries, parseOdds, decimal, refresh } from '../public/live.js';
+import { parseEvent, parseBox, parseInjuries, parseOdds, decimal, refresh, parseMatch } from '../public/live.js';
 import { build, teamSpan, hits, floor80, lines, line, leaders, playerForm } from '../public/stats.js';
 
 const ev = (o = {}) => ({
@@ -95,4 +95,13 @@ test('lecture directe : le navigateur complète les données enregistrées', asy
   assert.deepEqual(asked.filter(p => p.startsWith('/s')), ['/scoreboard?limit=500&dates=20261229', '/scoreboard?limit=500&dates=20261230', '/scoreboard?limit=500&dates=20261231', '/summary?event=1']);
   assert.equal(db.games[0].state, 'pre');
   await assert.rejects(refresh(db, async () => { throw new Error('panne'); }, now));
+});
+test('match en direct : score, quarts-temps et auteurs des paniers', () => {
+  const play = (id, o) => ({ id, scoringPlay: true, team: { id: '7' }, participants: [{ athlete: { id: '11' } }, { athlete: { id: '12' } }], period: { number: 1 }, clock: { displayValue: '11:21' }, homeScore: 3, awayScore: 0, ...o });
+  const m = parseMatch({ header: { competitions: [{ status: { type: { state: 'in', completed: false, shortDetail: '10:59 - 1st' } }, competitors: [
+    { homeAway: 'home', score: '5', linescores: [{ displayValue: '5' }], team: { id: '7', abbreviation: 'DEN' } }, { homeAway: 'away', score: '0', linescores: [{ displayValue: '0' }], team: { id: '16', abbreviation: 'MIN' } }] }] },
+  plays: [play('1', { scoreValue: 3, type: { text: 'Jump Shot' }, text: 'A makes three (B assists)' }), { id: '2', scoringPlay: false, scoreValue: 0, text: 'raté' }, play('3', { scoreValue: 2, type: { text: 'Running Dunk Shot' }, text: 'A makes dunk' })] });
+  assert.deepEqual([m.state, m.done, m.hs, m.as, m.qh, m.qa, m.box], ['in', false, 5, 0, [5], [0], []]);
+  assert.deepEqual(m.plays.map(p => [p.team, p.who, p.by, p.pts, p.kind]), [['DEN', '11', '12', 3, 'three'], ['DEN', '11', undefined, 2, 'dunk']]);
+  assert.throws(() => parseMatch({}));
 });

@@ -1,5 +1,5 @@
 import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
-import { refresh } from './live.js';
+import { refresh, get, parseEvent, parseMatch } from './live.js';
 import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, chanceNow, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
 const main = document.getElementById('main'), tip = document.getElementById('tip');
@@ -46,10 +46,22 @@ const ui = { teamSort: ['form', -1], playerSort: ['pts', -1], q: '', team: '', p
 /* ---------- Composants ---------- */
 const court = `<svg class="court" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="key" x="-3" y="190" width="330" height="220"/><circle cx="327" cy="300" r="86"/><path d="M-3 60H160A270 270 0 0 1 160 540H-3M80 262V338M600 0V600"/><circle cx="104" cy="300" r="17"/><circle class="key" cx="600" cy="300" r="105"/><rect class="key" x="873" y="190" width="330" height="220"/><circle cx="873" cy="300" r="86"/><path d="M1203 60H1040A270 270 0 0 0 1040 540H1203M1120 262V338"/><circle cx="1096" cy="300" r="17"/></svg>`;
 
+// « 4:32 - 2nd » chez ESPN devient « 2e quart-temps, 4:32 ».
+const quarter = q => (q > 5 ? `${q - 4}e prolongation` : q === 5 ? 'Prolongation' : q === 1 ? '1er quart-temps' : `${q}e quart-temps`);
+function clock(detail) {
+  if (/half/i.test(detail)) return 'Mi-temps';
+  const m = detail.match(/^(?:End of |([\d:.]+) - )(\d)?(OT)?/i);
+  if (!m || !(m[2] || m[3])) return detail;
+  const q = m[3] ? 4 + Number(m[2] ?? 1) : Number(m[2]);
+  return m[1] ? `${quarter(q)}, ${m[1]}` : `Fin : ${quarter(q)}`;
+}
+// Affiche d'un match, suivie de son heure ou de son score en direct.
+const liveText = g => `${g.as}-${g.hs}, ${clock(g.detail)}`;
+const where = g => `${g.a} à ${g.h}${g.state === 'pre' ? `, ${hour(g.date)}` : g.state === 'in' ? ` · <b class="live" data-live="${esc(g.id)}">${esc(liveText(g))}</b>` : ''}`;
 function gameCard(g) {
   const row = (t, s, o) => `<div class="${g.done && s < o ? 'lose' : ''}">${logo(t)}<span>${TEAMS[t].name}</span>${g.state === 'pre' ? `<small class="rec">${L.teams[t].w}-${L.teams[t].l}</small>` : `<b>${s}</b>`}</div>`;
   const mk = marketHome(g.odds);
-  const st = g.state === 'pre' ? hour(g.date) + (mk == null ? '' : ` · ${TEAMS[mk >= .5 ? g.h : g.a].name} favoris à ${pc(Math.max(mk, 1 - mk))}`) : g.state === 'in' ? `<span class="live">En direct · ${esc(g.detail)}</span>` : g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé';
+  const st = g.state === 'pre' ? hour(g.date) + (mk == null ? '' : ` · ${TEAMS[mk >= .5 ? g.h : g.a].name} favoris à ${pc(Math.max(mk, 1 - mk))}`) : g.state === 'in' ? `<span class="live">En direct · ${esc(clock(g.detail))}</span>` : g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé';
   const body = `${row(g.a, g.as, g.hs)}${row(g.h, g.hs, g.as)}<span class="st">${st}${g.note ? ' · ' + esc(g.note) : ''}</span>`;
   return `<a class="game" href="#match-${esc(g.id)}">${body}</a>`;
 }
@@ -297,7 +309,7 @@ function ticketCard(e) {
   const mineOdds = legs.map(betclicOf), bc = mineOdds.every(Boolean) ? mineOdds.reduce((a, x) => a * x, 1) : null;
   return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>${stTag(st)}</div>${legs.map(l => {
     const g = G.get(l.g), warn = l.st === 'wait' && warnOf(l);
-    return `<div class="leg"><span>${betWho(l, g ? `${g.a} à ${g.h}${g.state === 'pre' ? `, ${hour(g.date)}` : ''}` : 'Match déplacé')}${warn ? `<small class="warn">${warn}</small>` : ''}</span><span>${betName(l)}<small>${l.st === 'void' ? 'N’a pas joué' : l.value != null ? `<a class="link" href="#match-${esc(l.g)}">Réalisé : ${l.value}</a>` : `${pc(l.p)}${betclicOf(l) ? `, Betclic ${f2(betclicOf(l))}` : l.o ? `, cote ${f2(l.o)}` : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
+    return `<div class="leg"><span>${betWho(l, g ? where(g) : 'Match déplacé')}${warn ? `<small class="warn">${warn}</small>` : ''}</span><span>${betName(l)}<small>${l.st === 'void' ? 'N’a pas joué' : l.value != null ? `<a class="link" href="#match-${esc(l.g)}">Réalisé : ${l.value}</a>` : `${pc(l.p)}${betclicOf(l) ? `, Betclic ${f2(betclicOf(l))}` : l.o ? `, cote ${f2(l.o)}` : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
   }).join('')}<p class="tot">Ensemble : <b>${pc(p)}</b> de chances${bc ? `, Betclic <b>${f2(bc)}</b>` : o ? `, cote du marché <b>${f2(o)}</b>` : ''}, cote minimale <b>${f2(minOdds(p))}</b></p>${bc ? `<p>${vTag(verdict(p * bc))} ${p * bc >= 1 ? 'Betclic paie assez pour ce risque.' : `Betclic paie trop peu : 10 € misés en rendent ${f2(10 * p * bc)} € en moyenne.`}</p>` : ''}</article>`;
 }
 // Une soirée de vainqueurs : pas un combiné, chaque match compte seul.
@@ -305,7 +317,7 @@ function nightCard(e) {
   const legs = legsOf(e, e.wins), [w, n] = tally(legs.map(l => l.st));
   return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3><span class="tag">${n ? `${w} sur ${n}` : 'En attente'}</span></div><p class="note">Ticket : ${teamTicket(e.wins).map(l => TEAMS[l.team].name).join(' + ')} ${stTag(settleTicket(legsOf(e, teamTicket(e.wins))))}</p>${legs.map(l => {
     const g = G.get(l.g);
-    return `<div class="leg"><span>${teamLink(l.team, g ? `${g.a} à ${g.h}` : 'Match déplacé')}</span><span><b class="bet">${pc(l.p)}</b><small>${l.value ? `<a class="link" href="#match-${esc(l.g)}">${l.value}</a>` : `cote ${f2(l.o)}${l.by === 'Betclic' ? ' Betclic' : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
+    return `<div class="leg"><span>${teamLink(l.team, g ? where(g) : 'Match déplacé')}</span><span><b class="bet">${pc(l.p)}</b><small>${l.value ? `<a class="link" href="#match-${esc(l.g)}">${l.value}</a>` : `cote ${f2(l.o)}${l.by === 'Betclic' ? ' Betclic' : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
   }).join('')}</article>`;
 }
 // Retour moyen pour 1 misé sur chaque pari réglé.
@@ -534,7 +546,7 @@ function status(id, team) {
   return (i.out ? 'Forfait' : 'Incertain') + part + back;
 }
 // Avant-match : les deux équipes puis leurs joueurs, sur la même période au choix.
-function preview(g) {
+function preview(g, bare = false) {
   const N = { l1: 1, l5: 5, l10: 10, avg: Infinity }[ui.gspan];
   const sides = [g.a, g.h].map(id => ({ t: L.teams[id], s: teamSpan(L.teams[id].games.slice(-N)) })), [A, H] = sides;
   // [libellé, valeur, format, +1 si plus haut est mieux, -1 si plus bas, 0 si neutre]
@@ -551,11 +563,11 @@ function preview(g) {
   const block = ({ t }) => {
     const ps = L.pl.filter(p => p.team === t.id && !(db.injuries?.[p.id] && db.injuries[p.id].team !== t.id)).sort((a, b) => b[ui.gspan].min - a[ui.gspan].min);
     const unseen = Object.entries(db.injuries ?? {}).filter(([id, i]) => i.team === t.id && L.players[id]?.team !== t.id);
-    return `<section class="band" id="m-${t.id}" style="padding-bottom:0"><div class="head">${teamLink(t.id, `${t.w}-${t.l}, ${t.rank}${t.rank === 1 ? 're' : 'e'} à l’${t.conf}`)}<span>${t.l10} sur 10 matchs ${wl(t.last)}</span></div>${previous(t.id, g)}${table('p' + t.id, cols, ps, null, p => (db.injuries?.[p.id]?.out ? 'off' : ''))}${unseen.length ? `<p class="note" style="margin-top:12px">Pas encore vus avec l’équipe cette saison : ${unseen.map(([id, i]) => `${esc(i.name)} (${status(id, t.id).toLowerCase()})`).join(' ; ')}.</p>` : ''}</section>`;
+    return `<section class="band" id="${bare ? 'p' : 'm'}-${t.id}" style="padding-bottom:0"><div class="head">${teamLink(t.id, `${t.w}-${t.l}, ${t.rank}${t.rank === 1 ? 're' : 'e'} à l’${t.conf}`)}<span>${t.l10} sur 10 matchs ${wl(t.last)}</span></div>${previous(t.id, g)}${table('p' + t.id, cols, ps, null, p => (db.injuries?.[p.id]?.out ? 'off' : ''))}${unseen.length ? `<p class="note" style="margin-top:12px">Pas encore vus avec l’équipe cette saison : ${unseen.map(([id, i]) => `${esc(i.name)} (${status(id, t.id).toLowerCase()})`).join(' ; ')}.</p>` : ''}</section>`;
   };
   const label = { l1: 'Dernier match', l5: '5 derniers matchs', l10: '10 derniers matchs', avg: 'Saison' };
-  return [`<div class="hero band">${court}<h1>${TEAMS[g.a].name} chez les ${TEAMS[g.h].name}</h1><p class="sub">${g.state === 'in' ? `En direct, ${g.as}-${g.hs} · ${esc(g.detail)}` : g.done ? `Terminé, ${g.as}-${g.hs}. La feuille de match arrive.` : `${day(g.date, { weekday: 'long', day: 'numeric', month: 'long' })} à ${hour(g.date)}, heure locale.`}${g.note ? ' ' + esc(g.note) + '.' : ''}</p></div>
-    ${jump([['m-forme', 'En forme'], ['m-duel', 'Face à face'], ['m-reg', 'Régularité'], ['m-proj', 'Projections'], ['m-def', 'Défense'], ['m-' + g.a, TEAMS[g.a].name], ['m-' + g.h, TEAMS[g.h].name]])}
+  return [`${bare ? '' : `<div class="hero band">${court}<h1>${TEAMS[g.a].name} chez les ${TEAMS[g.h].name}</h1><p class="sub">${long(g.date)} à ${hour(g.date)}, heure locale.${g.note ? ' ' + esc(g.note) + '.' : ''}</p></div>
+    ${jump([['m-forme', 'En forme'], ['m-duel', 'Face à face'], ['m-reg', 'Régularité'], ['m-proj', 'Projections'], ['m-def', 'Défense'], ['m-' + g.a, TEAMS[g.a].name], ['m-' + g.h, TEAMS[g.h].name]])}`}
     ${context(g)}${gameForm(g)}
     <section class="band soft" id="m-duel"><div class="head"><h2>Face à face</h2><div class="seg" role="group" aria-label="Période">${Object.entries(label).map(([k, l]) => `<button type="button" id="sp-${k}" data-span="${k}" aria-pressed="${ui.gspan === k}">${l}</button>`).join('')}</div></div>
       <table class="duel"><thead><tr><td>${logo(g.a)} ${TEAMS[g.a].name}</td><th></th><td>${logo(g.h)} ${TEAMS[g.h].name}</td></tr></thead><tbody>${duel}</tbody></table>
@@ -567,19 +579,115 @@ function preview(g) {
   }];
 }
 
-function game(id) {
-  const g = db.games.find(x => x.id === id);
-  if (!g) return missing();
-  if (!g.box) return preview(g);
-  const lines = g.box.map(line), s = (h, v) => ({ h, v });
+/* ---------- Match en direct ou terminé ---------- */
+const LV = new Map(); // dernière lecture de chaque match : paniers, quarts-temps, feuille
+const KIND = { ft: 'lancer franc', two: 'tir à deux points', three: 'tir à trois points', dunk: 'dunk', layup: 'double-pas' };
+const nameOf = (id, lv) => L.players[id]?.name ?? lv?.players[id]?.name ?? db.players[id]?.name;
+// Un joueur vu seulement hors saison régulière n'a pas de fiche : son nom reste sans lien.
+const nameLink = (id, lv) => { const n = nameOf(id, lv); return !n ? '' : L.players[id] ? `<a href="#joueur-${esc(id)}">${esc(n)}</a>` : esc(n); };
+function scoreboard(g, lv) {
+  const n = Math.max(4, lv?.qh.length ?? 0), row = (t, q) => `<tr><th scope="row">${TEAMS[t].name}</th>${Array.from({ length: n }, (_, i) => `<td>${q[i] ?? '–'}</td>`).join('')}</tr>`;
+  const side = (t, s, o, k) => `<a href="#equipe-${t}" class="${g.done && s < o ? 'lose' : ''}">${logo(t)}<span>${TEAMS[t].name}</span><b data-k="${k}">${s}</b></a>`;
+  let run = 0, last = lv?.plays.at(-1)?.team;
+  for (let i = (lv?.plays.length ?? 0) - 1; i >= 0 && lv.plays[i].team === last; i--) run += lv.plays[i].pts;
+  return `<h1 class="sr">${TEAMS[g.a].name} ${g.as}, ${TEAMS[g.h].name} ${g.hs}</h1><div class="board">${side(g.a, g.as, g.hs, 'as')}${side(g.h, g.hs, g.as, 'hs')}</div>
+    <p class="sub">${g.state === 'in' ? `<b class="onair">En direct</b> ${esc(clock(g.detail))}${run >= 6 ? `. Les ${TEAMS[last].name} viennent de marquer ${run} points de suite` : ''}` : `${g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé'}, ${long(g.date)}`}${g.note ? '. ' + esc(g.note) : ''}</p>
+    ${lv?.qh.length ? `<table class="quarters"><thead><tr><th></th>${Array.from({ length: n }, (_, i) => `<th scope="col">${i < 4 ? 'Q' + (i + 1) : 'P' + (i - 3)}</th>`).join('')}</tr></thead><tbody>${row(g.a, lv.qa)}${row(g.h, lv.qh)}</tbody></table>` : ''}`;
+}
+function feed(g, lv, seen) {
+  if (!lv?.plays) return `<p class="note">${lv?.err ? 'Le détail des paniers n’est pas disponible pour le moment.' : 'Chargement des paniers…'}</p>`;
+  if (!lv.plays.length) return '<p class="note">Aucun panier pour l’instant.</p>';
+  const all = [...lv.plays].reverse(), list = ui.feed === g.id ? all : all.slice(0, 10);
+  let q = 0;
+  return `<ol class="feed">${list.map(p => `${p.q !== q ? `<li class="q">${quarter(q = p.q)}</li>` : ''}<li${seen && !seen.has(p.id) ? ' class="new"' : ''}><time>${esc(p.clock)}</time>${logo(p.team)}<span><b>${nameLink(p.who, lv) || TEAMS[p.team].name}</b><small>${KIND[p.kind]}${p.by && nameOf(p.by, lv) ? `, passe de ${esc(nameOf(p.by, lv))}` : ''}</small></span><b class="plus">+${p.pts}</b><span class="sc">${p.as}-${p.hs}</span></li>`).join('')}</ol>${all.length > list.length ? `<button type="button" class="btn" id="allfeed">Voir les ${all.length} paniers</button>` : ''}`;
+}
+function sheets(g, lv) {
+  const box = lv?.box?.length ? lv.box : g.box;
+  if (!box) return ['', ''];
+  const lines = box.map(line), s = (h, v) => ({ h, v });
+  const best = t => `<section><h3>${TEAMS[t].name}</h3><ol class="rank" style="margin-top:6px">${lines.filter(l => l.team === t).sort((a, b) => b.pts - a.pts || b.gs - a.gs).slice(0, 3).map(l => `<li><span class="who"><span><b>${nameLink(l.id, lv)}</b><small>${l.reb} reb, ${l.ast} pas, ${l.fgm}/${l.fga} aux tirs, ${l.min} min</small></span></span><span class="v">${l.pts}</span></li>`).join('')}</ol></section>`;
   const block = t => {
     const ls = lines.filter(l => l.team === t).sort((a, b) => b.start - a.start || b.min - a.min), sum = total(ls);
-    // Un joueur vu seulement hors saison régulière n'a pas de fiche : son nom reste sans lien.
-    const nm = l => (L.players[l.id] ? `<a class="who" href="#joueur-${esc(l.id)}"><span><b>${playerName(L.players[l.id].name)}</b></span></a>` : `<span class="who"><b>${playerName(db.players[l.id]?.name ?? '?')}</b></span>`);
-    const cols = [{ h: 'Joueur', name: 1, v: l => (l.id ? nm(l) : '<b>Total</b>') }, s('Min', l => (l.id ? l.min : '')), s('Pts', l => l.pts), s('Reb', l => l.reb), s('Pas', l => l.ast), s('Int', l => l.stl), s('Ctr', l => l.blk), s('BP', l => l.to), s('Tirs', l => `${l.fgm}/${l.fga}`), s('3 pts', l => `${l.tpm}/${l.tpa}`), s('LF', l => `${l.ftm}/${l.fta}`), s('+/−', l => (l.id ? int(l.pm) : ''))];
-    return `<section class="band" style="padding-bottom:0"><div style="margin-bottom:8px">${teamLink(t)}</div>${table('b' + t, cols, [...ls, sum], null, (l, i) => (i === 4 ? 'cut' : ''))}${previous(t, g)}</section>`;
+    const nm = l => { const n = playerName(nameOf(l.id, lv) ?? '?'); return L.players[l.id] ? `<a class="who" href="#joueur-${esc(l.id)}"><span><b>${n}</b></span></a>` : `<span class="who"><b>${n}</b></span>`; };
+    const cols = [{ h: 'Joueur', name: 1, v: l => (l.id ? nm(l) : '<b>Total</b>') }, s('Min', l => (l.id ? l.min : '')), s('Pts', l => `<b>${l.pts}</b>`), s('Reb', l => l.reb), s('Pas', l => l.ast), s('Int', l => l.stl), s('Ctr', l => l.blk), s('BP', l => l.to), s('Tirs', l => `${l.fgm}/${l.fga}`), s('3 pts', l => `${l.tpm}/${l.tpa}`), s('LF', l => `${l.ftm}/${l.fta}`), s('Ftes', l => l.pf), s('+/−', l => (l.id ? int(l.pm) : ''))];
+    return `<section class="band" id="m-${t}" style="padding-bottom:0"><div style="margin-bottom:8px">${teamLink(t)}</div>${table('b' + t, cols, [...ls, sum], null, (l, i) => (i === 4 ? 'cut' : ''))}</section>`;
   };
-  return `<div class="hero band">${court}<h1>${TEAMS[g.a].name} ${g.as}<br>${TEAMS[g.h].name} ${g.hs}</h1><p class="sub">${day(g.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, chez les ${TEAMS[g.h].name}.${g.note ? ' ' + esc(g.note) + '.' : ''}</p></div>${block(g.a)}${block(g.h)}<div class="band"><p class="note">Les cinq titulaires sont au-dessus du trait. Int : interceptions. Ctr : contres. BP : ballons perdus. LF : lancers francs.</p></div>`;
+  return [best(g.a) + best(g.h), block(g.a) + block(g.h)];
+}
+function game(id) {
+  const g = G.get(id);
+  if (!g) return missing();
+  if (g.state === 'pre') return preview(g);
+  const lv = LV.get(id), [top, boxes] = sheets(g, lv), before = g.state === 'in' && ui.before === id ? preview(g, true) : null;
+  return [`<div class="hero band" id="v-score">${court}<div id="v-board">${scoreboard(g, lv)}</div></div>
+    ${jump([['v-fil', 'Qui marque'], ['v-best', 'Meilleurs marqueurs'], ['m-' + g.a, TEAMS[g.a].name], ['m-' + g.h, TEAMS[g.h].name]])}
+    <div class="band cols2"><section id="v-fil"><h2 style="margin-bottom:12px">Qui marque</h2><div id="v-feed">${feed(g, lv)}</div></section><section id="v-best"><h2 style="margin-bottom:12px">Meilleurs marqueurs</h2><div id="v-top">${top}</div></section></div>
+    <div id="v-box">${boxes}</div>
+    <div class="band"><p class="note" id="v-note">${g.state === 'in' ? 'Score et paniers relus toutes les 10 secondes ; ESPN peut avoir un léger retard sur le match. ' : ''}Les cinq titulaires sont au-dessus du trait. Int : interceptions. Ctr : contres. BP : ballons perdus. LF : lancers francs. Ftes : fautes.</p>${g.state === 'in' && !before ? '<button type="button" class="btn" id="before" style="margin-top:16px">Voir l’avant-match</button>' : ''}</div>
+    ${g.done ? `<section class="band soft">${previous(g.a, g).replace('Matchs précédents', `${TEAMS[g.a].name}, matchs précédents`)}${previous(g.h, g).replace('Matchs précédents', `${TEAMS[g.h].name}, matchs précédents`)}</section>` : ''}${before ? before[0] : ''}`, () => {
+    before?.[1]?.();
+    document.getElementById('before')?.addEventListener('click', () => { ui.before = id; const y = scrollY; render(); scrollTo(0, y); document.getElementById('m-duel')?.scrollIntoView({ behavior: calm() }); });
+    if (g.state === 'in' || !lv) pulse();
+  }];
+}
+main.addEventListener('click', e => { if (e.target.id === 'allfeed') { const g = G.get(location.hash.slice(7)); ui.feed = g.id; document.getElementById('v-feed').innerHTML = feed(g, LV.get(g.id)); } });
+// Remplace seulement ce qui a changé : ni saut de page, ni tableau ramené au début.
+function drawLive(g, was, seen) {
+  const lv = LV.get(g.id), put = (id, html) => {
+    const e = document.getElementById(id);
+    if (!e || e.last === html) return;
+    const x = [...e.querySelectorAll('.scroll')].map(b => b.scrollLeft);
+    e.innerHTML = html; e.last = html;
+    e.querySelectorAll('.scroll').forEach((b, i) => { b.scrollLeft = x[i] ?? 0; });
+  };
+  const [top, boxes] = sheets(g, lv);
+  put('v-board', scoreboard(g, lv)); put('v-feed', feed(g, lv, seen)); put('v-top', top); put('v-box', boxes);
+  for (const k of ['as', 'hs']) if (was[k] !== g[k]) document.querySelector(`#v-board [data-k=${k}]`)?.classList.add('pop');
+}
+async function follow(g) {
+  const was = { as: g.as, hs: g.hs }, old = LV.get(g.id);
+  try {
+    const { state, done, detail, hs, as, ...lv } = parseMatch(await get(`/summary?event=${g.id}`));
+    LV.set(g.id, lv);
+    if (state !== 'pre' && !g.done) Object.assign(g, { state, done, detail, hs, as });
+  } catch (e) { console.warn('Direct interrompu :', e.message); if (!old) LV.set(g.id, { err: true, plays: null, qh: [], qa: [], players: {} }); return drawLive(g, was); }
+  if (location.hash === '#match-' + g.id) drawLive(g, was, old?.plays && new Set(old.plays.map(p => p.id)));
+}
+// Matchs en cours, ou dont l'heure est passée : le tableau des scores suffit pour toutes les cartes.
+async function scores(hot) {
+  let moved = false;
+  const boards = await Promise.all([...new Set(hot.map(g => evening(g.date).replaceAll('-', '')))].map(d => get(`/scoreboard?limit=500&dates=${d}`)));
+  for (const e of boards.flatMap(b => b.events ?? [])) {
+    const n = parseEvent(e), g = n && G.get(n.id);
+    if (!g || g.done || (g.state === 'in' && n.state === 'pre') || ['state', 'hs', 'as', 'detail'].every(k => g[k] === n[k])) continue;
+    if (g.state !== n.state) moved = true;
+    const was = { as: g.as, hs: g.hs };
+    Object.assign(g, { state: n.state, done: n.done, detail: n.detail, hs: n.hs, as: n.as });
+    main.querySelectorAll(`[data-live="${CSS.escape(g.id)}"]`).forEach(e => { e.textContent = liveText(g); });
+    main.querySelectorAll(`a.game[href="#match-${CSS.escape(g.id)}"]`).forEach(c => {
+      c.insertAdjacentHTML('afterend', gameCard(g));
+      const b = c.nextElementSibling.querySelectorAll('div>b');
+      if (was.as !== g.as) b[0]?.classList.add('pop'); if (was.hs !== g.hs) b[1]?.classList.add('pop');
+      c.remove();
+    });
+  }
+  // Un match commence ou se termine : la page change de forme, et la feuille définitive est à lire.
+  if (moved) { liveAt = 0; if (!main.contains(document.activeElement)) redraw(); tick(); }
+}
+let beating = false, again = false, beat, scoresAt = 0;
+async function pulse() {
+  if (beating) { again = true; return; }
+  beating = true; again = false;
+  try {
+    const now = Date.now();
+    if (db && !document.hidden) {
+      const hot = db.games.filter(g => g.state === 'in' || (g.state === 'pre' && Date.parse(g.date) < now && Date.parse(g.date) > now - 4 * 36e5));
+      const g = location.hash.startsWith('#match-') && G.get(location.hash.slice(7));
+      await Promise.all([g && g.state !== 'pre' && (g.state === 'in' || !LV.has(g.id)) && follow(g), hot.length && now - scoresAt > 18e3 && (scoresAt = now, scores(hot))]);
+    }
+  } catch (e) { console.warn('Scores non relus :', e.message); }
+  beating = false;
+  clearTimeout(beat); beat = setTimeout(pulse, again ? 200 : 1e4);
 }
 const missing = () => '<p class="wait">Cette page n’existe pas ou plus. <a class="link" href="#accueil">Retour à l’accueil</a></p>';
 
@@ -703,5 +811,6 @@ async function tick() {
   clearTimeout(timer); timer = setTimeout(tick, db ? 60e3 : 5e3);
 }
 // Au retour sur l'onglet, on relit tout de suite.
-document.addEventListener('visibilitychange', () => { if (db && !document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (db && !document.hidden) { tick(); pulse(); } });
 tick();
+pulse();
