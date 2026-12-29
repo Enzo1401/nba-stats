@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from '../public/stats.js';
-import { cdf, atLeast, newState, learn, project, defFactor, offers, best, marketHome, ticketOf, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
+import { cdf, atLeast, newState, learn, project, defFactor, offers, best, playable, marketHome, ticketOf, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
 
 test('lois de probabilité', () => {
   assert.ok(Math.abs(cdf(0) - .5) < 1e-6 && Math.abs(cdf(1.96) - .975) < 1e-3);
@@ -23,26 +23,28 @@ test('projection et choix d’un joueur régulier', () => {
   assert.ok(Math.abs(project(S, '1', null, 'pts').mean - 20) < 1);
   assert.equal(defFactor(S, 'LAL', 'G', 'pts'), 1);
   assert.equal(project(S, 'inconnu', 'NY', 'pts'), null);
-  const g = { id: 'x', h: 'BOS', a: 'NY', date: '2026-12-02T00:00Z', odds: { h: 1.5, a: 2.8 }, props: [['1', 'pts', 15, 1.2], ['1', 'pts', 30, 3], ['2', 'pts', 10, 1.5]] };
+  const g = { id: 'x', h: 'BOS', a: 'NY', date: '2026-12-02T00:00Z', odds: { h: 1.5, a: 2.8 }, props: [['1', 'pts', 15, 1.3], ['1', 'pts', 30, 3], ['2', 'pts', 10, 1.5]] };
   const all = offers(S, g, [{ id: '1', team: 'BOS' }]);
   assert.deepEqual(all.map(x => [x.id ?? x.team, x.t]), [['BOS', 1], ['NY', 1], ['1', 15], ['1', 30]]); // le joueur 2 est indisponible
-  assert.ok(all[2].p > .8 && all[3].p < .35 && Math.abs(all[2].value - all[2].p * 1.2) < 1e-9);
+  assert.ok(all[2].p > .75 && all[3].p < .35 && Math.abs(all[2].value - all[2].p * 1.3) < 1e-9);
   assert.deepEqual(best([...all, { ...all[2], value: 9 }], ['', .7, 1]).map(x => [x.id, x.value]), [['1', 9]]);
 });
 test('un ticket prend un seul pari par match', () => {
-  const x = (g, id, value) => ({ g: { id: g }, id, p: .7, o: 1.4, value });
+  const x = (g, id, value) => ({ g: { id: g }, id, min: 30, p: .7, o: 1.4, value });
   assert.deepEqual(ticketOf([x('a', 1, 1), x('a', 2, 1.1), x('b', 3, .9)]).map(x => x.id), [2, 3]);
+  // ni palier trop facile, ni remplaçant : introuvables chez les bookmakers français
+  assert.deepEqual([{ k: 'pts', o: 1.2, min: 30 }, { k: 'pts', o: 1.4, min: 20 }, { k: 'pts', o: 1.4, min: 30 }, { k: 'win', o: 1.2 }].map(playable), [false, false, true, true]);
 });
 test('les paris sont figés une seule fois, avant le premier match', () => {
   const start = Date.UTC(2026, 11, 2, 0), H = 36e5, date = new Date(start).toISOString();
-  const pre = { date, state: 'pre', counts: true, odds: { h: 1.5, a: 2.8 }, props: [['1', 'pts', 15, 1.2]] };
+  const pre = { date, state: 'pre', counts: true, odds: { h: 1.25, a: 4 }, props: [['1', 'pts', 15, 1.3]] };
   const db = { players, injuries: {}, games: [...games, { ...pre, id: 'n', h: 'BOS', a: 'NY' }, { ...pre, id: 'm', h: 'LAL', a: 'GS', props: [] }] };
   const L = build(db);
   assert.equal(publish([], db, L, start - 13 * H), null);
   const e = publish([], db, L, start - 5 * H);
   assert.equal(e.night, '2026-12-01');
   assert.equal(e.ticket.length, 2);
-  assert.ok(e.levels[0].some(x => x.id === '1' && x.o === 1.2));
+  assert.ok(e.levels[0].some(x => x.id === '1' && x.o === 1.3));
   assert.equal(publish([e], db, L, start - 4 * H), null);
   assert.equal(publish([], db, L, start + H), null);
   const hurt = { ...db, injuries: { 1: { team: 'BOS', out: false } } };

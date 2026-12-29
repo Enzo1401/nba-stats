@@ -110,3 +110,4 @@ tr.off td{color:var(--mute)}tr.off .face{filter:grayscale(1);opacity:.6}
 .btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.x{min-width:44px;padding:0;font-size:22px;border-color:var(--line)}
 .legsum{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:end;border-top:1px solid var(--line);padding:12px 0 8px}.legsum p b{font:800 22px/1.2 var(--display)}
 .btn.add{min-height:36px;padding:4px 12px;font-size:14px}.legodd{grid-column:1/-1;display:flex;gap:10px;align-items:center;font-size:14px;color:var(--mute)}.legodd input{width:92px}
+.steps{display:inline-block;white-space:normal;min-width:210px;font-size:14px}.legodd .btn{flex:none}

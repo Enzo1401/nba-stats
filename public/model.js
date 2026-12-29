@@ -112,16 +112,19 @@ export function offers(S, g, ids) {
     if (!own || !log || log.length < 10) continue;
     const q = project(S, id, own === g.h ? g.a : g.h, k);
     if (q.min < 15) continue;
-    res.push({ id, team: own, g, k, t, o, p: blend(atLeast(q, t), implied(o)), r10: share(log.slice(-10), k, t), rs: share(log, k, t), mean: q.mean, f: q.f });
+    res.push({ id, team: own, g, k, t, o, p: blend(atLeast(q, t), implied(o)), r10: share(log.slice(-10), k, t), rs: share(log, k, t), min: q.min, mean: q.mean, f: q.f });
   }
   return res.map(x => ({ ...x, value: x.p * x.o }));
 }
 // Niveaux de risque : [nom, probabilité minimale, maximale].
 export const LEVELS = [['Prudent', .7, 1], ['Équilibré', .55, .7], ['Audacieux', .35, .55]];
-// Les paris d'un niveau, les mieux payés d'abord, un seul par joueur et par équipe. Sous 1,15 le gain est négligeable.
+// Les bookmakers français n'ouvrent ni les paliers trop faciles, ni les remplaçants : on s'en tient aux cotes de 1,30 et
+// plus et aux joueurs à 28 minutes et plus.
+export const playable = x => (x.k === 'win' ? x.o >= 1.15 : x.o >= 1.3 && x.min >= 28);
+// Les paris d'un niveau, les mieux payés d'abord, un seul par joueur et par équipe.
 export function best(list, [, lo, hi]) {
   const used = new Set(), key = x => x.id ?? x.team;
-  return list.filter(x => x.p >= lo && x.p < hi && x.o >= 1.15).sort((a, b) => b.value - a.value).filter(x => !used.has(key(x)) && used.add(key(x)));
+  return list.filter(x => x.p >= lo && x.p < hi && playable(x)).sort((a, b) => b.value - a.value).filter(x => !used.has(key(x)) && used.add(key(x)));
 }
 
 export const evening = d => new Date(Date.parse(d) - 10 * 36e5).toISOString().slice(0, 10); // soirée américaine
@@ -141,10 +144,10 @@ export function backtest(db, warm = 100) {
   return res;
 }
 
-// Ticket du soir : les paris à 60 % ou plus les mieux payés, un seul par match pour qu'ils soient indépendants.
-export function ticketOf(list, n = 3) {
+// Ticket du soir : deux paris à 65 % ou plus, les mieux payés, dans deux matchs pour qu'ils soient indépendants.
+export function ticketOf(list, n = 2) {
   const used = new Set();
-  return best(list, ['', .6, 1]).filter(x => !used.has(x.g.id) && used.add(x.g.id)).slice(0, n);
+  return best(list, ['', .65, 1]).filter(x => !used.has(x.g.id) && used.add(x.g.id)).slice(0, n);
 }
 const slim = ({ id, team, g, k, t, p, o }) => ({ id, team, g: g.id, k, t, p: Math.round(1000 * p) / 1000, o });
 
