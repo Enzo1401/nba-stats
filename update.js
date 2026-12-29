@@ -2,7 +2,7 @@
 // Incrémental : seule la feuille d'un match terminé et encore inconnu est téléchargée.
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { TEAMS, build } from './public/stats.js';
+import { TEAMS } from './public/stats.js';
 import { backtest, publish } from './public/model.js';
 
 const PROPS = id => `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=`;
@@ -80,6 +80,18 @@ export function parseProps(items) {
   }
   return res;
 }
+// Cotes Betclic du vainqueur : [{ home_team, away_team, commence_time, bookmakers }] → { id du match: { h, a } }.
+export function parseBetclic(events, games) {
+  const res = {}, id = name => Object.keys(TEAMS).find(t => name?.endsWith(TEAMS[t].name));
+  for (const e of events) {
+    const h = id(e.home_team), a = id(e.away_team);
+    const g = games.find(x => x.h === h && x.a === a && Math.abs(Date.parse(x.date) - Date.parse(e.commence_time)) < 432e5);
+    const list = e.bookmakers?.find(b => b.key === 'betclic_fr')?.markets?.find(k => k.key === 'h2h')?.outcomes ?? [];
+    const o = t => list.find(x => id(x.name) === t)?.price;
+    if (g && o(h) > 1 && o(a) > 1) res[g.id] = { h: o(h), a: o(a) };
+  }
+  return res;
+}
 export function parseBox(summary) {
   const rows = [], players = {};
   for (const side of summary.boxscore?.players ?? []) {
@@ -128,7 +140,7 @@ export async function update({ full = true, log = console.log } = {}) {
       const g = parseEvent(e);
       const o = old.get(e.id);
       // Une fois le match lancé, on garde les cotes d'avant-match.
-      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box, ...(g.state === 'pre' && o?.props && { props: o.props, propsAt: o.propsAt }) });
+      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box, ...(g.state === 'pre' && o && { props: o.props, propsAt: o.propsAt, betclic: o.betclic }) });
       else games.delete(e.id);
     }
   }
@@ -159,6 +171,20 @@ export async function update({ full = true, log = console.log } = {}) {
     } catch (e) { if (!e.message.startsWith('HTTP 404')) log(`Cotes joueurs du match ${g.id} non actualisées : ${e.message}`); }
   }));
 
+  // Cotes Betclic, si une clé est fournie. L'offre gratuite donne 500 appels par mois : un toutes les 2 heures au plus.
+  // L'erreur ne reprend jamais l'adresse, qui contient la clé.
+  const soon = [...games.values()].filter(g => g.counts && g.state === 'pre' && Date.parse(g.date) - Date.now() < 36 * 36e5);
+  if (process.env.ODDS_API_KEY && soon.length && !(Date.now() - db.betclicAt < 7e6)) {
+    try {
+      const r = await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/odds?bookmakers=betclic_fr&markets=h2h&oddsFormat=decimal&apiKey=${encodeURIComponent(process.env.ODDS_API_KEY)}`, { signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('service injoignable'); });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const odds = parseBetclic(await r.json(), soon);
+      for (const g of soon) g.betclic = odds[g.id];
+      db.betclicAt = Date.now();
+      log(`Cotes Betclic : ${Object.keys(odds).length} match(s), ${r.headers.get('x-requests-remaining') ?? '?'} appels restants ce mois-ci.`);
+    } catch (e) { log(`Cotes Betclic non actualisées : ${e.message}`); }
+  }
+
   // Sans réponse, on garde la liste précédente : elle ne doit pas bloquer les scores.
   db.injuries = await get('/injuries').then(parseInjuries).catch(e => { log(`Blessures non actualisées : ${e.message}`); return db.injuries ?? {}; });
 
@@ -168,16 +194,16 @@ export async function update({ full = true, log = console.log } = {}) {
   db.updated = new Date().toISOString();
   await mkdir(new URL('.', FILE), { recursive: true });
   // Un match par ligne ; écriture atomique pour qu'un visiteur ne lise jamais un fichier tronqué.
-  const json = `{"season":${season},"updated":"${db.updated}","track":${JSON.stringify(db.track)},"injuries":${JSON.stringify(db.injuries)},"players":${JSON.stringify(db.players)},"games":[\n${db.games.map(g => JSON.stringify(g)).join(',\n')}\n]}`;
+  const json = `{"season":${season},"updated":"${db.updated}","betclicAt":${db.betclicAt ?? null},"track":${JSON.stringify(db.track)},"injuries":${JSON.stringify(db.injuries)},"players":${JSON.stringify(db.players)},"games":[\n${db.games.map(g => JSON.stringify(g)).join(',\n')}\n]}`;
   const tmp = new URL('./season.tmp', FILE);
   await writeFile(tmp, json);
   await rename(tmp, FILE);
   // Un historique illisible doit arrêter la mise à jour, jamais être remplacé par un fichier vide.
   const history = JSON.parse(await readFile(HISTORY, 'utf8'));
-  const entry = publish(history, db, build(db));
+  const entry = publish(history, db);
   if (entry) {
     await writeFile(HISTORY, `[\n${[...history, entry].map(e => JSON.stringify(e)).join(',\n')}\n]\n`);
-    log(`Paris du ${entry.night} publiés.`);
+    log(`Vainqueurs du ${entry.night} enregistrés.`);
   }
   log(`${db.games.length} matchs, ${n} nouvelles feuilles, ${failed} échec(s).`);
   return { games: db.games.length, added: n, failed };

@@ -12,19 +12,19 @@ Il faut Node.js 20 ou plus récent. Il n'y a rien à installer.
 |---|---|
 | `update.js` | télécharge les données ESPN |
 | `public/stats.js` | fait tous les calculs (moyennes, forme, classement) |
-| `public/model.js` | projections, chances des paris (80 % marché, 20 % statistiques), ticket et règlement |
+| `public/model.js` | projections, chances de victoire, vérification de ticket et règlement |
 | `public/app.js` | affiche les pages |
 | `server.js` | sert le site |
 
 Les données viennent d'une interface publique d'ESPN, non documentée et sans garantie : elle peut changer.
 
-## Historique des paris
+## Historique
 
-`public/history.json` reçoit les paris de chaque soirée dans les 12 heures avant le premier match. Une soirée déjà enregistrée n’est jamais réécrite ; l’historique Git en garde la preuve datée.
+`public/history.json` reçoit les vainqueurs probables de chaque soirée dans les 12 heures avant le premier match. Une soirée déjà enregistrée n’est jamais réécrite ; l’historique Git en garde la preuve datée.
 
 ## Cotes
 
-Les cotes des matchs et des joueurs sont celles de DraftKings, publiées par ESPN et relues toutes les heures. Betclic ne fournit pas les siennes : la page Paris permet de saisir ses propres cotes pour les comparer à la cote minimale.
+Les cotes de référence (matchs et joueurs) sont celles de DraftKings, publiées par ESPN. Les cotes Betclic des vainqueurs viennent de [The Odds API](https://the-odds-api.com) si le secret GitHub `ODDS_API_KEY` existe (Settings, Secrets and variables, Actions). L’offre gratuite donne 500 appels par mois ; le site en fait un toutes les deux heures au plus. Sans clé, tout le reste fonctionne.
 
 ## Mise à jour automatique
 

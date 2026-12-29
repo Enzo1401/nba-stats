@@ -98,35 +98,6 @@ export const implied = odds => (odds > 1 ? (1 / odds) ** 1.1 : null);
 // Sur 22 490 paris de la saison rejoués avec de vraies cotes, le meilleur mélange est de 80 % de marché, 20 % de modèle.
 export const blend = (p, market) => (market == null ? p : .2 * p + .8 * market);
 
-const share = (log, k, t) => log.filter(l => valueOf(l, k) >= t).length / log.length;
-// Tous les paris cotés du match : joueurs disponibles (g.props) et victoire de chaque équipe.
-// g.props : [joueur, statistique, palier, cote]. `value` : retour moyen pour 1 € misé à cette cote.
-export function offers(S, g, ids) {
-  const res = [], team = new Map(ids.map(x => [x.id, x.team])), home = marketHome(g.odds);
-  if (home != null) {
-    const raw = predictGame(S, g).pHome;
-    for (const [t, p, r, o] of [[g.h, home, raw, g.odds.h], [g.a, 1 - home, 1 - raw, g.odds.a]]) res.push({ team: t, g, k: 'win', t: 1, o, p: blend(r, p) });
-  }
-  for (const [id, k, t, o] of g.props ?? []) {
-    const log = S.players[id], own = team.get(id);
-    if (!own || !log || log.length < 10) continue;
-    const q = project(S, id, own === g.h ? g.a : g.h, k);
-    if (q.min < 15) continue;
-    res.push({ id, team: own, g, k, t, o, p: blend(atLeast(q, t), implied(o)), r10: share(log.slice(-10), k, t), rs: share(log, k, t), min: q.min, mean: q.mean, f: q.f });
-  }
-  return res.map(x => ({ ...x, value: x.p * x.o }));
-}
-// Niveaux de risque : [nom, probabilité minimale, maximale].
-export const LEVELS = [['Prudent', .7, 1], ['Équilibré', .55, .7], ['Audacieux', .35, .55]];
-// Les bookmakers français n'ouvrent ni les paliers trop faciles, ni les remplaçants : on s'en tient aux cotes de 1,30 et
-// plus et aux joueurs à 28 minutes et plus.
-export const playable = x => (x.k === 'win' ? x.o >= 1.15 : x.o >= 1.3 && x.min >= 28);
-// Les paris d'un niveau, les mieux payés d'abord, un seul par joueur et par équipe.
-export function best(list, [, lo, hi]) {
-  const used = new Set(), key = x => x.id ?? x.team;
-  return list.filter(x => x.p >= lo && x.p < hi && playable(x)).sort((a, b) => b.value - a.value).filter(x => !used.has(key(x)) && used.add(key(x)));
-}
-
 export const evening = d => new Date(Date.parse(d) - 10 * 36e5).toISOString().slice(0, 10); // soirée américaine
 // Qui voit juste le vainqueur, du modèle ou du marché ? Saison rejouée sans jamais utiliser un résultat futur.
 export function backtest(db, warm = 100) {
@@ -144,30 +115,34 @@ export function backtest(db, warm = 100) {
   return res;
 }
 
-// Ticket du soir : deux paris à 65 % ou plus, les mieux payés, dans deux matchs pour qu'ils soient indépendants.
-export function ticketOf(list, n = 2) {
-  const used = new Set();
-  return best(list, ['', .65, 1]).filter(x => !used.has(x.g.id) && used.add(x.g.id)).slice(0, n);
-}
-const slim = ({ id, team, g, k, t, p, o }) => ({ id, team, g: g.id, k, t, p: Math.round(1000 * p) / 1000, o });
-
-// Joueurs disponibles : ni blessure signalée, ni absence de 3 matchs ou plus.
-export const available = (db, L, g) => L.pl.filter(p => (p.team === g.h || p.team === g.a) && !db.injuries?.[p.id] && p.missed < 3).map(p => ({ id: p.id, team: p.team }));
-
 // Joueurs majeurs (20 minutes et plus) forfaits ou incertains.
 export const doubts = (db, L, team) => L.pl.filter(p => p.team === team && db.injuries?.[p.id] && p.avg.min >= 20).map(p => ({ p, out: db.injuries[p.id].out }));
 
-// Fige les paris de la prochaine soirée, une seule fois, dans les 12 heures avant le premier match.
-export function publish(history, db, L, now = Date.now()) {
+// Vainqueur le plus probable de chaque match, selon le marché : il fait mieux que notre modèle.
+// La cote est celle de Betclic si on l'a, sinon celle du marché de référence.
+export function winner(g) {
+  const home = marketHome(g.odds);
+  if (home == null) return null;
+  const [team, p, k] = home >= .5 ? [g.h, home, 'h'] : [g.a, 1 - home, 'a'];
+  return { team, g: g.id, k: 'win', t: 1, p, o: g.betclic?.[k] ?? g.odds[k], by: g.betclic ? 'Betclic' : g.odds.by };
+}
+// Cote trop généreuse de Betclic, d'un côté ou de l'autre, par rapport au marché.
+export function bargains(g) {
+  const home = marketHome(g.odds);
+  if (home == null || !g.betclic) return [];
+  return [[g.h, home, g.betclic.h], [g.a, 1 - home, g.betclic.a]].filter(([, p, o]) => p * o >= 1).map(([team, p, o]) => ({ team, g: g.id, k: 'win', t: 1, p, o, by: 'Betclic' }));
+}
+
+// Fige les vainqueurs de la prochaine soirée, une seule fois, dans les 12 heures avant le premier match.
+export function publish(history, db, now = Date.now()) {
   const next = db.games.find(g => g.counts && g.state === 'pre' && Date.parse(g.date) > now);
   if (!next) return null;
   const night = evening(next.date), gs = db.games.filter(g => g.counts && evening(g.date) === night);
   const first = Math.min(...gs.map(g => Date.parse(g.date)));
-  if (history.some(e => e.night === night && e.ticket.some(l => l.o)) || !gs.some(g => g.props?.length) || gs.some(g => g.state !== 'pre') || first <= now || first - now > 12 * 36e5) return null;
-  const S = trained(db), all = gs.flatMap(g => offers(S, g, available(db, L, g)));
-  const ticket = ticketOf(all.filter(x => x.k !== 'win' || !doubts(db, L, x.team).length)).map(slim);
-  if (ticket.length < 2) return null;
-  return { night, at: new Date(now).toISOString(), ticket, levels: LEVELS.map(l => best(all, l).slice(0, 10).map(slim)) };
+  if (history.some(e => e.night === night && e.wins) || gs.some(g => g.state !== 'pre') || first <= now || first - now > 12 * 36e5) return null;
+  const round = x => ({ ...x, p: Math.round(1000 * x.p) / 1000 });
+  const wins = gs.map(winner).filter(Boolean).map(round);
+  return wins.length ? { night, at: new Date(now).toISOString(), wins, good: gs.flatMap(bargains).map(round) } : null;
 }
 
 // État d'un pari : 'ok', 'ko', 'wait' ou 'void' (joueur absent ou match annulé : le bookmaker rembourse).

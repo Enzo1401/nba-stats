@@ -1,5 +1,5 @@
 import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
-import { trained, project, atLeast, offers, best, playable, doubts, predictGame, marketHome, evening, LEVELS, available, ticketOf, settle, settleTicket, need, blend, implied, verdict } from './model.js';
+import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, bargains, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
 const main = document.getElementById('main'), tip = document.getElementById('tip');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -29,7 +29,7 @@ main.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classL
 main.addEventListener('error', e => e.target.tagName === 'IMG' && e.target.remove(), true);
 
 let db, L, M, H = [], G;
-const ui = { teamSort: ['form', -1], playerSort: ['pts', -1], q: '', team: '', pos: '', span: 'avg', min: 'regular', shown: 50, day: null, gspan: 'l5', rstat: 'pts', rmin: 20, rspan: 10, rteam: '', rday: '', rsort: ['rate', -1], level: 0, pkstat: '', pkgame: '', pkmore: false, pid: '', pstat: 'pts', pmin: 0 };
+const ui = { teamSort: ['form', -1], playerSort: ['pts', -1], q: '', team: '', pos: '', span: 'avg', min: 'regular', shown: 50, day: null, gspan: 'l5', rstat: 'pts', rmin: 20, rspan: 10, rteam: '', rday: '', rsort: ['rate', -1], fstat: 'pts', fgame: '', fmore: false, pid: '', pstat: 'pts', pmin: 0 };
 
 /* ---------- Composants ---------- */
 const court = `<svg class="court" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="key" x="-3" y="190" width="330" height="220"/><circle cx="327" cy="300" r="86"/><path d="M-3 60H160A270 270 0 0 1 160 540H-3M80 262V338M600 0V600"/><circle cx="104" cy="300" r="17"/><circle class="key" cx="600" cy="300" r="105"/><rect class="key" x="873" y="190" width="330" height="220"/><circle cx="873" cy="300" r="86"/><path d="M1203 60H1040A270 270 0 0 0 1040 540H1203M1120 262V338"/><circle cx="1096" cy="300" r="17"/></svg>`;
@@ -121,15 +121,17 @@ function home() {
   const up = db.games.filter(g => g.state === 'pre' && new Date(g.date) > Date.now() - 36e5);
   const coming = up.filter(g => key(g.date) === key(up[0].date));
   const recent = live.length ? live : db.games.filter(g => key(g.date) === last && g.state !== 'pre');
+  const night = upcoming(), tonight = night.filter(g => evening(g.date) === evening(night[0].date));
   return `<div class="hero band">${court}<div class="split"><div><h1>${tname(b.id)}, équipe la plus en forme</h1>
     <p class="sub">${b.l10.replace('-', ' victoires et ')} défaite${b.last.length - b.l10w > 1 ? 's' : ''} sur ses ${b.last.length} derniers matchs, avec un écart moyen de ${sg(b.l10diff)} points.</p></div>
     <div><div class="heat">${hot.slice(0, 8).map(t => `<a href="#equipe-${t.id}">${logo(t.id)}<b>${TEAMS[t.id].name} · ${t.l10}</b><i style="width:${Math.max(0, 100 * t.form / max)}%"></i><span class="val">${sg(t.form)}</span></a>`).join('')}</div></div></div></div>
-  ${coming.length ? `<section class="band"><div class="head"><h2>Prochains matchs, ${day(coming[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#paris">Paris probables de la soirée</a></div><div class="games">${coming.map(gameCard).join('')}</div><p class="note" style="margin-top:14px">Ouvrez un match pour comparer les équipes et la forme de leurs joueurs.</p></section>` : ''}
-  <section class="band soft"><div class="head"><h2>${live.length ? 'En direct' : 'Derniers matchs, ' + day(recent[0]?.date ?? Date.now(), { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#matchs">Tous les matchs</a></div><div class="games">${recent.map(gameCard).join('')}</div></section>
-  <section class="band"><div class="head"><h2>Les meilleurs de la saison</h2><a class="link" href="#joueurs">Tous les joueurs</a></div><div class="cols3">
+  ${tonight.length ? `<section class="band"><div class="head"><h2>Joueurs en forme, en match le ${day(evening(tonight[0].date) + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#paris">Tous les joueurs en forme</a></div>${formCards(tonight)}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>` : ''}
+  ${coming.length ? `<section class="band soft"><div class="head"><h2>Prochains matchs, ${day(coming[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#paris">Joueurs en forme de la soirée</a></div><div class="games">${coming.map(gameCard).join('')}</div><p class="note" style="margin-top:14px">Ouvrez un match pour comparer les équipes et la forme de leurs joueurs.</p></section>` : ''}
+  <section class="band"><div class="head"><h2>${live.length ? 'En direct' : 'Derniers matchs, ' + day(recent[0]?.date ?? Date.now(), { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#matchs">Tous les matchs</a></div><div class="games">${recent.map(gameCard).join('')}</div></section>
+  <section class="band soft"><div class="head"><h2>Les meilleurs de la saison</h2><a class="link" href="#joueurs">Tous les joueurs</a></div><div class="cols3">
     ${topList('Points', 'pts', f1)}${topList('Rebonds', 'reb', f1)}${topList('Passes décisives', 'ast', f1)}${topList('Interceptions', 'stl', f1)}${topList('Contres', 'blk', f1)}${topList('Adresse à trois points', 'tpp', pct)}</div></section>
-  <section class="band soft"><div class="cols2"><div><h2>Joueurs en feu</h2>${flist(reg.slice(0, 6))}</div><div><h2>Joueurs en difficulté</h2>${flist(reg.slice(-6).reverse())}</div></div></section>
-  <section class="band"><div class="cols2"><div><h2>Équipes en difficulté</h2><ol class="rank" style="margin-top:10px">${hot.slice(-5).reverse().map(t => `<li>${teamLink(t.id, `${t.l10} sur 10 matchs`)}<span class="v">${sg(t.form)}</span></li>`).join('')}</ol></div>
+  <section class="band"><div class="cols2"><div><h2>Joueurs en feu</h2>${flist(reg.slice(0, 6))}</div><div><h2>Joueurs en difficulté</h2>${flist(reg.slice(-6).reverse())}</div></div></section>
+  <section class="band soft"><div class="cols2"><div><h2>Équipes en difficulté</h2><ol class="rank" style="margin-top:10px">${hot.slice(-5).reverse().map(t => `<li>${teamLink(t.id, `${t.l10} sur 10 matchs`)}<span class="v">${sg(t.form)}</span></li>`).join('')}</ol></div>
     <div><h2>Comment la forme est calculée</h2><p style="margin-top:12px"><b>Équipe</b> : écart de points moyen sur les 10 derniers matchs, corrigé du niveau des adversaires. Zéro correspond à une équipe moyenne.</p><p style="margin-top:12px"><b>Joueur</b> : évaluation des 5 derniers matchs (Game Score de John Hollinger) moins sa moyenne de la saison. Seuls comptent les joueurs réguliers, à au moins 20 minutes par match.</p></div></div></section>`;
 }
 
@@ -246,58 +248,64 @@ const nextOf = id => { const g = db.games.find(x => x.state === 'pre' && (x.h ==
 // Disponible : aucune blessure signalée et pas absent sans explication.
 const free = (p, max = 3) => !db.injuries?.[p.id] && p.missed < max;
 const chance = (id, opp, k, t) => { const q = project(M, id, opp, k); return q && atLeast(q, t); };
-const idsOf = g => available(db, L, g);
+
 const facing = f => (f > 1.04 ? '<span class="tag up">Favorable</span>' : f < .96 ? '<span class="tag down">Difficile</span>' : '<span class="tag">Neutre</span>');
-const levelSeg = () => `<div class="seg" role="group" aria-label="Niveau de risque">${LEVELS.map(([l, lo], i) => `<button type="button" id="lv-${i}" data-level="${i}" aria-pressed="${ui.level === i}">${l} ${pc(lo)}+</button>`).join('')}</div>`;
-const onLevel = redraw => main.querySelectorAll('[data-level]').forEach(b => { b.onclick = () => { ui.level = Number(b.dataset.level); ui.pkmore = false; redraw(); document.getElementById(b.id).focus({ preventScroll: true }); }; });
 const half = t => `${t - 1},5`;
 const betName = x => (x.k === 'win' ? '<b class="bet">Victoire</b>' : `<b class="bet">+ de ${half(x.t)} ${UNIT[x.k]}</b>`);
 const betWho = (x, sub) => (x.k === 'win' ? teamLink(x.team, sub) : L.players[x.id] ? playerLink(L.players[x.id], sub) : '?');
 const doubtText = id => { const d = doubts(db, L, id), n = o => d.filter(x => x.out === o).map(x => esc(x.p.name)).join(', '); return [n(true) && `sans ${n(true)}`, n(false) && `incertain : ${n(false)}`].filter(Boolean).join(', '); };
 const warnOf = x => (x.k === 'win' ? doubtText(x.team) : status(x.id, x.team));
 
-function pickTable(id, list, withGame, all = list) {
-  return table(id, [{ h: 'Joueur ou équipe', name: 1, v: x => betWho(x, x.k === 'win' ? `${L.teams[x.team].l10} sur 10 matchs` : undefined) }, { h: 'Pari', v: betName }, { h: 'Chances', v: x => `<b class="rate">${pc(x.p)}</b>` },
-    { h: 'Cote repère', t: 'Cote DraftKings, relue toutes les heures', v: x => f2(x.o) }, { h: 'Cote minimale', t: 'En dessous, le pari est perdant en moyenne', v: x => `<b>${f2(minOdds(x.p))}</b>` }, { h: 'Ma cote', v: x => `<button type="button" class="btn add" data-add="${esc(x.id ?? x.team)}|${x.k}|${x.t}" aria-label="Vérifier ce pari avec ma cote">Vérifier</button>` }, { h: 'Autres paliers', t: 'Si votre bookmaker ne propose pas ce palier : les autres, avec leur cote minimale', v: x => `<span class="steps">${steps(x, all) || '–'}</span>` },
-    ...(withGame ? [{ h: 'Absent ?', t: 'Ce pari n’existe pas chez votre bookmaker : il est remplacé par un autre', v: goneBtn }] : []),
-    { h: '10 derniers', v: x => (x.k === 'win' ? '–' : `${Math.round(10 * x.r10)}/10`) }, { h: 'Saison', v: x => (x.k === 'win' ? `${L.teams[x.team].w}-${L.teams[x.team].l}` : pc(x.rs)) }, { h: 'Attendu', t: 'Moyenne attendue pour ce match', v: x => (x.k === 'win' ? '–' : f1(x.mean)) }, { h: 'Défense adverse', v: x => (x.k === 'win' ? '–' : facing(x.f)) },
-    ...(withGame ? [{ h: 'Match', v: x => `<a class="link" href="#match-${esc(x.g.id)}">${x.g.a} à ${x.g.h}, ${hour(x.g.date)}</a>` }] : [])], list);
+/* Joueurs en forme : ce qu'ils font sur 5 matchs, comparé à leur saison. */
+const defOf = (p, opp, k) => defFactor(M, opp, p.pos, k);
+const meanOf = (log, k) => log.reduce((a, l) => a + valueOf(l, k), 0) / log.length;
+// Réguliers, présents récemment et non forfaits, dont l'équipe joue un de ces matchs.
+const playing = gs => { const by = new Map(gs.flatMap(g => [[g.h, g], [g.a, g]])); return L.pl.filter(p => p.regular && p.missed < 3 && by.has(p.team) && !db.injuries?.[p.id]?.out).map(p => { const g = by.get(p.team); return { p, g, opp: g.h === p.team ? g.a : g.h }; }); };
+const inForm = gs => playing(gs).filter(x => x.p.form >= 1.5).sort((a, b) => b.p.form - a.p.form);
+function formCard({ p, g, opp }) {
+  const top = Math.max(1, ...p.log.slice(-10).map(l => l.pts)), warn = status(p.id, p.team);
+  const row = (k, n) => { const d = p.l5[k] - p.avg[k]; return `<div><dt>${n}</dt><dd>${f1(p.l5[k])}</dd><small class="${d >= .05 ? 'plus' : ''}">${Math.abs(d) < .05 ? '=' : sg(d)}</small></div>`; };
+  return `<article class="form"><div class="head">${playerLink(p, `${g.a} à ${g.h}, ${hour(g.date)}`)}${formTag(p)}</div>${warn ? `<p class="warn">${warn}</p>` : ''}
+    <dl>${row('pts', 'Points')}${row('reb', 'Rebonds')}${row('ast', 'Passes')}${row('tpm', '3 pts')}</dl>
+    <div class="spark" role="img" aria-label="Points sur les 10 derniers matchs : ${p.log.slice(-10).map(l => l.pts).join(', ')}">${p.log.slice(-10).map((l, i, x) => `<i class="${i >= x.length - 5 ? 'on' : ''}" style="height:${Math.max(4, 100 * l.pts / top)}%"><b>${l.pts}</b></i>`).join('')}</div></article>`;
 }
+const formCards = (gs, n = 6) => { const x = inForm(gs); return x.length ? `<div class="forms">${x.slice(0, n).map(formCard).join('')}</div>` : '<p class="note">Aucun joueur régulier n’est nettement au-dessus de sa saison pour ces matchs.</p>'; };
+const FORM_NOTE = 'Moyennes sur 5 matchs, avec l’écart par rapport à la saison. Barres : points des 10 derniers matchs, les 5 plus récents en couleur.';
 const onAdd = () => main.querySelectorAll('[data-add]').forEach(b => { b.onclick = () => { const [who, k, t] = b.dataset.add.split('|'); addLeg(who, k, t - .5, null); if (location.hash === '#paris') render(); else location.hash = 'paris'; requestAnimationFrame(() => { document.getElementById('mon-ticket')?.scrollIntoView(); document.getElementById(`odd-${mine.legs.length - 1}`)?.focus({ preventScroll: true }); }); }; });
 const alerts = (g, q) => [[g.a, q.ba], [g.h, q.bh]].map(([id, tired]) => [tired && 'joue deux soirs de suite', doubtText(id)].filter(Boolean).map((x, i) => (i ? x : `${TEAMS[id].name} : ${x}`)).join(', ')).filter(Boolean).join('<br>');
 
 const ST = { ok: ['up', 'Passé'], ko: ['down', 'Raté'], wait: ['', 'En attente'], void: ['', 'Annulé'] };
 const stTag = st => `<span class="tag ${ST[st][0]}">${ST[st][1]}</span>`;
 const legsOf = (e, legs) => legs.map(l => ({ ...l, ...settle(l, G, Date.now(), e.night) }));
-// Paris que l'utilisateur ne trouve pas chez son bookmaker, pour la soirée en cours. Un palier absent exclut aussi les plus bas.
-let gone = { night: '', keys: [] };
-try { const x = JSON.parse(localStorage.getItem('absents')); if (Array.isArray(x?.keys)) gone = x; } catch { /* stockage indisponible */ }
-const saveGone = () => { try { localStorage.setItem('absents', JSON.stringify(gone)); } catch { /* idem */ } };
-const isGone = x => gone.keys.some(([who, k, t]) => who === (x.id ?? x.team) && k === x.k && x.t <= t);
-const goneBtn = x => `<button type="button" class="btn add" data-gone="${esc(x.id ?? x.team)}|${x.k}|${x.t}">Pas chez moi</button>`;
-// Les autres paliers du même joueur, avec la cote à partir de laquelle chacun vaut le coup.
-const steps = (x, all) => (x.k === 'win' ? '' : all.filter(y => y.id === x.id && y.k === x.k && y.t !== x.t && y.o >= 1.15 && y.p >= .3 && !isGone(y)).sort((a, b) => a.t - b.t).map(y => `+ de ${half(y.t)} dès ${f2(minOdds(y.p))}`).join(' · '));
 const oddsOf = legs => (legs.every(l => l.o) ? legs.reduce((a, l) => a * l.o, 1) : null);
-function ticketCard(e, all) {
+function ticketCard(e) {
   const legs = legsOf(e, e.ticket), p = legs.reduce((a, l) => a * l.p, 1), st = settleTicket(legs), o = oddsOf(legs);
   return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>${stTag(st)}</div>${legs.map(l => {
     const g = G.get(l.g), warn = l.st === 'wait' && warnOf(l);
-    return `<div class="leg"><span>${betWho(l, g ? `${g.a} à ${g.h}${g.state === 'pre' ? `, ${hour(g.date)}` : ''}` : 'Match déplacé')}${warn ? `<small class="warn">${warn}</small>` : ''}</span><span>${betName(l)}<small>${l.st === 'void' ? 'N’a pas joué' : l.value != null ? `<a class="link" href="#match-${esc(l.g)}">Réalisé : ${l.value}</a>` : `${pc(l.p)}${l.o ? `, cote ${f2(l.o)}` : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}${all ? `<div class="legodd">${goneBtn(l)}<span>${steps(l, all) ? `Autres paliers : ${steps(l, all)}` : `Cote minimale ${f2(minOdds(l.p))}`}</span></div>` : ''}</div>`;
+    return `<div class="leg"><span>${betWho(l, g ? `${g.a} à ${g.h}${g.state === 'pre' ? `, ${hour(g.date)}` : ''}` : 'Match déplacé')}${warn ? `<small class="warn">${warn}</small>` : ''}</span><span>${betName(l)}<small>${l.st === 'void' ? 'N’a pas joué' : l.value != null ? `<a class="link" href="#match-${esc(l.g)}">Réalisé : ${l.value}</a>` : `${pc(l.p)}${l.o ? `, cote ${f2(l.o)}` : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
   }).join('')}<p class="tot">Ensemble : <b>${pc(p)}</b> de chances${o ? `, cote repère <b>${f2(o)}</b>` : ''}, cote minimale <b>${f2(minOdds(p))}</b></p></article>`;
 }
-// Gain moyen pour 1 misé, aux cotes repères ; un pari annulé est remboursé.
-const back = legs => legs.reduce((a, l) => a * (l.st === 'ko' ? 0 : l.st === 'ok' ? l.o : 1), 1);
-const money = list => { const d = list.filter(legs => ['ok', 'ko'].includes(settleTicket(legs)) && oddsOf(legs)); return d.length ? d.reduce((a, legs) => a + back(legs), 0) / d.length : null; };
+// Une soirée de vainqueurs : pas un combiné, chaque match compte seul.
+function nightCard(e) {
+  const legs = legsOf(e, e.wins), [w, n] = tally(legs.map(l => l.st));
+  return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3><span class="tag">${n ? `${w} sur ${n}` : 'En attente'}</span></div>${legs.map(l => {
+    const g = G.get(l.g);
+    return `<div class="leg"><span>${teamLink(l.team, g ? `${g.a} à ${g.h}` : 'Match déplacé')}</span><span><b class="bet">${pc(l.p)}</b><small>${l.value ? `<a class="link" href="#match-${esc(l.g)}">${l.value}</a>` : `cote ${f2(l.o)}${l.by === 'Betclic' ? ' Betclic' : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
+  }).join('')}</article>`;
+}
+// Retour moyen pour 1 misé sur chaque pari réglé.
+const money = legs => { const d = legs.filter(l => l.o && ['ok', 'ko'].includes(l.st)); return d.length ? d.reduce((a, l) => a + (l.st === 'ok' ? l.o : 0), 0) / d.length : null; };
 // Bilan [passés, joués], sans les paris en attente ni annulés.
 const tally = sts => [sts.filter(s => s === 'ok').length, sts.filter(s => s === 'ok' || s === 'ko').length];
 function historyPage() {
-  const done = [...H].reverse(), tickets = done.map(e => legsOf(e, e.ticket)).filter(l => l.length > 1), tk = tally(tickets.map(settleTicket));
-  const single = i => done.flatMap(e => legsOf(e, Object.values(e.levels)[i] ?? []));
-  const k = (h, [w, n], d, m) => [h, n ? pc(w / n) : '–', n ? `${w} sur ${n}${d}${m == null ? '' : `, 10 € misés en rendent ${f2(10 * m)}`}` : 'Premiers résultats à venir'];
-  return `<div class="hero band">${court}<h1>Historique des paris</h1><p class="sub">Chaque pari est enregistré avant les matchs, puis n’est plus modifié. Les ratés restent affichés.</p></div>
-    <section class="band">${kpis([k('Tickets du soir', tk, ' passés', money(tickets)), ...['prudents', 'équilibrés', 'audacieux'].map((l, i) => { const s = single(i); return k(`Paris ${l}`, tally(s.map(x => x.st)), ' réussis', money(s.map(x => [x]))); })])}
-      <p class="note" style="margin-top:14px">Les gains sont calculés avec les cotes DraftKings du moment de l’enregistrement. Attendez au moins une trentaine de tickets avant de juger. Un ticket sans cote date d’avant l’arrivée des cotes sur le site.</p>
-      <h2 style="margin:36px 0 14px">Tickets publiés</h2>${tickets.length ? `<div class="tickets">${done.filter(e => e.ticket.length > 1).map(e => ticketCard(e)).join('')}</div>` : '<p class="note">Le premier ticket sera enregistré dans les 12 heures avant la prochaine soirée.</p>'}</section>`;
+  const all = [...H].reverse(), done = all.filter(e => e.wins), old = all.filter(e => e.ticket?.length > 1);
+  const k = (h, legs) => { const [w, n] = tally(legs.map(l => l.st)), m = money(legs); return [h, n ? pc(w / n) : '–', n ? `${w} sur ${n}${m == null ? '' : `, 10 € misés en rendent ${f2(10 * m)}`}` : 'Premiers résultats à venir']; };
+  const tk = tally(old.map(e => settleTicket(legsOf(e, e.ticket))));
+  return `<div class="hero band">${court}<h1>Historique</h1><p class="sub">Les vainqueurs probables sont enregistrés avant les matchs, puis plus modifiés. Les erreurs restent affichées.</p></div>
+    <section class="band">${kpis([k('Vainqueurs probables', done.flatMap(e => legsOf(e, e.wins))), k('Cotes Betclic généreuses', done.flatMap(e => legsOf(e, e.good))), ...(old.length ? [['Anciens tickets joueurs', tk[1] ? pc(tk[0] / tk[1]) : '–', tk[1] ? `${tk[0]} sur ${tk[1]} passés` : 'En attente']] : [])])}
+      <p class="note" style="margin-top:14px">Attendez au moins une centaine de matchs avant de juger.</p>
+      <h2 style="margin:36px 0 14px">Soirée par soirée</h2>${done.length ? `<div class="tickets">${done.map(nightCard).join('')}</div>` : '<p class="note">La première soirée sera enregistrée dans les 12 heures avant ses matchs.</p>'}</section>
+    ${old.length ? `<section class="band soft"><h2>Anciens tickets joueurs</h2><p class="note" style="margin:8px 0 14px">Proposés le 29 décembre 2026, avant que le site ne laisse chacun composer ses paris sur les joueurs.</p><div class="tickets">${old.map(ticketCard).join('')}</div></section>` : ''}`;
 }
 
 /* Mon ticket : l'utilisateur recopie les lignes et cotes de son bookmaker. */
@@ -319,7 +327,7 @@ function myLegs() {
     const g = G.get(l.g), team = l.team ?? L.players[l.id].team, home = g.h === team;
     if (l.k === 'win') {
       const m = marketHome(g.odds), q = predictGame(M, g).pHome;
-      return { ...l, team, game: g, ref: home ? g.odds?.h : g.odds?.a, est: blend(home ? q : 1 - q, m == null ? implied(l.odds) : home ? m : 1 - m) };
+      return { ...l, team, game: g, ref: home ? g.betclic?.h ?? g.odds?.h : g.betclic?.a ?? g.odds?.a, est: m == null ? blend(home ? q : 1 - q, implied(l.odds)) : home ? m : 1 - m };
     }
     const raw = chance(l.id, home ? g.a : g.h, l.k, need(l.line)), ref = g.props?.find(([id, k, t]) => id === l.id && k === l.k && t === need(l.line))?.[3];
     return { ...l, team, game: g, ref, est: raw == null ? null : blend(raw, implied(ref ?? l.odds)) };
@@ -333,11 +341,11 @@ function calculator() {
   const rows = legs.map((l, i) => `<div class="leg"><span>${betWho(l, `${l.game.a} à ${l.game.h}, ${hour(l.game.date)}`)}${warnOf(l) ? `<small class="warn">${warnOf(l)}</small>` : ''}</span>
     <span>${l.k === 'win' ? betName(l) : `<b class="bet">+ de ${String(l.line).replace('.', ',')} ${UNIT[l.k]}</b>`}<small>${l.est == null ? 'Pas assez de matchs' : `${pc(l.est)}, minimum ${f2(minOdds(l.est))}`}</small></span><button type="button" class="btn x" data-del="${i}" aria-label="Retirer ce pari">×</button>
     <div class="legodd"><label for="odd-${i}">Ma cote</label><input id="odd-${i}" data-odd="${i}" inputmode="decimal" value="${l.odds ? f2(l.odds) : ''}" placeholder="${l.ref ? f2(l.ref) : '1,40'}">${l.odds && l.est != null ? vTag(verdict(l.est * l.odds)) : ''}</div></div>`).join('');
-  return `<section class="band" id="mon-ticket"><h2>Vérifier mon ticket</h2><p class="note" style="margin:8px 0 18px">Entrez les cotes de votre bookmaker, Betclic ou autre : le site vous dit si elles valent le coup. S’il y a un boost, corrigez ensuite la cote totale.</p>
+  return `<section class="band soft" id="mon-ticket"><h2>Vérifier mon ticket</h2><p class="note" style="margin:8px 0 18px">Entrez les cotes de votre bookmaker, Betclic ou autre : le site vous dit si elles valent le coup.</p>
     <div class="cols2"><form id="legform" class="legform"><label>Joueur ou équipe<input id="lp" list="lplist" autocomplete="off" placeholder="Bane, Spurs…" required><datalist id="lplist">${ps.map(p => `<option value="${esc(p.name)}">${p.team}</option>`).join('')}${Object.keys(TEAMS).filter(id => nextOf(id)).map(id => `<option value="${TEAMS[id].name}">équipe</option>`).join('')}</datalist></label><label>Pari<select id="lk">${options([...Object.entries(RSTATS).map(([k, [l]]) => [k, l]), ['win', 'Victoire de l’équipe']], 'pts')}</select></label>
       <label>Plus de<input id="ll" inputmode="decimal" placeholder="4,5"></label><label>Ma cote<input id="lo" inputmode="decimal" placeholder="1,40"></label><button class="btn main">Ajouter au ticket</button><p class="note" id="lerr" role="alert"></p></form>
     <article class="ticket"><div class="head"><h3>Mon ticket</h3>${known.length && total ? vTag(verdict(all * total)) : ''}</div>${rows || '<p class="note" style="padding:12px 0">Aucun pari pour l’instant.</p>'}
-      ${legs.length ? `<div class="legsum"><label>Cote totale, boost compris<input id="lt" inputmode="decimal" value="${total ? f2(total) : ''}" placeholder="2,10"></label><p>Chances : <b>${pc(all)}</b><br>Cote minimale : <b>${f2(minOdds(all))}</b></p></div>
+      ${legs.length ? `<div class="legsum"><label>Cote totale<input id="lt" inputmode="decimal" value="${total ? f2(total) : ''}" placeholder="2,10"></label><p>Chances : <b>${pc(all)}</b><br>Cote minimale : <b>${f2(minOdds(all))}</b></p></div>
       <p class="note">${!total ? 'Entrez les cotes pour obtenir un avis.' : `Pour 10 € misés, vous récupérez en moyenne ${f2(10 * all * total)} € sur la durée.`}${same ? ' Attention : des paris du même match sont liés, l’estimation est moins fiable.' : ''}${known.length < legs.length ? ' Un joueur a trop peu joué pour être estimé.' : ''}</p>` : ''}</article></div></section>`;
 }
 function bindCalculator(redraw) {
@@ -358,40 +366,41 @@ function bindCalculator(redraw) {
   if ($('lt')) $('lt').onchange = e => { const v = num(e.target.value); mine.total = v > 1 ? v : null; keep(); fresh('lt'); };
 }
 
+// Forme, saison et régularité de tous les joueurs de la soirée, pour une statistique.
+function formTable(gs) {
+  const k = ui.fstat, rows = playing(gs.filter(g => !ui.fgame || g.id === ui.fgame)).map(x => ({ ...x, l5: meanOf(x.p.log.slice(-5), k), avg: meanOf(x.p.log, k), floor: floor80(x.p.log.slice(-10), k), f: defOf(x.p, x.opp, k) })).filter(x => x.l5 > x.avg).sort((a, b) => (b.l5 - b.avg) - (a.l5 - a.avg));
+  return [rows.length, table('ft', [{ h: 'Joueur', name: 1, v: x => playerLink(x.p, status(x.p.id, x.p.team) || undefined) }, { h: '5 derniers', v: x => `<b class="rate">${f1(x.l5)}</b>` }, { h: 'Saison', v: x => f1(x.avg) }, { h: 'Écart', v: x => sg(x.l5 - x.avg) },
+    { h: 'Dernier match', v: x => valueOf(x.p.log.at(-1), k) }, { h: '8 fois sur 10', t: 'Total atteint ou dépassé dans au moins 8 de ses 10 derniers matchs', v: x => (x.floor == null ? '–' : `${x.floor}+`) }, { h: 'Minutes', t: 'Moyenne sur 5 matchs', v: x => f1(x.p.l5.min) }, { h: 'Défense adverse', t: 'Ce que l’adversaire concède à son poste', v: x => facing(x.f) },
+    { h: 'Match', v: x => `<a class="link" href="#match-${esc(x.g.id)}">${x.g.a} à ${x.g.h}, ${hour(x.g.date)}</a>` }], rows.slice(0, ui.fmore ? 60 : 12))];
+}
+function winTable(gs) {
+  const w = new Map(gs.map(g => [g.id, winner(g)])), on = f => g => (w.get(g.id) ? f(w.get(g.id), g) : '–'), has = gs.some(g => g.betclic);
+  return table('pk2', [{ h: 'Match', name: 1, v: g => `<a class="who" href="#match-${esc(g.id)}"><span><b>${TEAMS[g.a].name} à ${TEAMS[g.h].name}</b><small>${hour(g.date)}</small></span></a>` },
+    { h: 'Vainqueur probable', v: on(x => `<b>${TEAMS[x.team].name}</b>`) }, { h: 'Chances', v: on(x => `<b class="rate">${pc(x.p)}</b>`) }, { h: 'Cote minimale', t: 'En dessous, le pari est perdant en moyenne', v: on(x => f2(minOdds(x.p))) },
+    ...(has ? [{ h: 'Betclic ext. / dom.', v: g => (g.betclic ? `${f2(g.betclic.a)} / ${f2(g.betclic.h)}` : '–') }, { h: 'Bonne cote', t: 'Betclic paie plus que ce que vaut l’équipe selon le marché', v: g => bargains(g).map(x => `<span class="tag up">${TEAMS[x.team].name} à ${f2(x.o)}</span>`).join('') || 'Aucune' }] : [{ h: 'Marché ext. / dom.', t: 'Cotes DraftKings', v: g => `${f2(g.odds?.a)} / ${f2(g.odds?.h)}` }]),
+    { h: 'Ma cote', v: on(x => `<button type="button" class="btn add" data-add="${x.team}|win|1" aria-label="Vérifier la victoire des ${TEAMS[x.team].name} avec ma cote">Vérifier</button>`) },
+    { h: 'Forme ext. / dom.', t: 'Bilan sur les 10 derniers matchs', v: g => `${L.teams[g.a].l10} / ${L.teams[g.h].l10}` }, { h: 'Handicap dom.', v: g => (g.odds?.spread == null ? '–' : sg(g.odds.spread)) }, { h: 'Ligne de points', v: g => f1(g.odds?.total) },
+    { h: 'À surveiller', v: g => alerts(g, predictGame(M, g)) || '–' }], gs);
+}
 function bets() {
   const up = upcoming(), gs = up.filter(g => evening(g.date) === evening(up[0].date)), tr = db.track;
   if (!gs.length) return '<p class="wait">Aucun match de saison régulière à venir pour le moment.</p>';
-  if (!gs.some(g => g.id === ui.pkgame)) ui.pkgame = '';
-  if (gone.night !== evening(gs[0].date)) gone = { night: evening(gs[0].date), keys: [] };
-  const all = gs.flatMap(g => offers(M, g, idsOf(g))), open = all.filter(x => !isGone(x)), list = best(open.filter(x => (!ui.pkgame || x.g.id === ui.pkgame) && (!ui.pkstat || x.k === ui.pkstat)), LEVELS[ui.level]);
-  const show = ui.pkmore ? 50 : 10, night = evening(gs[0].date), pub = H.findLast(e => e.night === night && oddsOf(e.ticket)), at = Math.max(0, ...gs.map(g => g.propsAt ?? 0));
-  const now = l => all.find(x => (x.id ?? x.team) === (l.id ?? l.team) && x.k === l.k && x.t === l.t);
-  // Le ticket publié reste affiché tant que ses paris existent encore ; sinon on en propose un autre.
-  const kept = pub?.ticket.every(l => !isGone(l) && now(l) && playable(now(l)));
-  const draft = kept ? pub : { night, ticket: ticketOf(open.filter(x => x.k !== 'win' || !doubts(db, L, x.team).length)).map(({ value, ...x }) => ({ ...x, g: x.g.id })) };
-  const wins = new Map(gs.map(g => [g.id, all.filter(x => x.g === g && x.k === 'win').sort((a, b) => b.p - a.p)[0]])), win = f => g => (wins.get(g.id) ? f(wins.get(g.id)) : '–');
-  const mcols = [{ h: 'Match', name: 1, v: g => `<a class="who" href="#match-${esc(g.id)}"><span><b>${TEAMS[g.a].name} à ${TEAMS[g.h].name}</b><small>${hour(g.date)}</small></span></a>` },
-    { h: 'Vainqueur probable', v: win(x => `<b>${TEAMS[x.team].name}</b>`) }, { h: 'Chances', v: win(x => `<b class="rate">${pc(x.p)}</b>`) }, { h: 'Cote repère', v: win(x => f2(x.o)) }, { h: 'Cote minimale', v: win(x => `<b>${f2(minOdds(x.p))}</b>`) }, { h: 'Ma cote', v: win(x => `<button type="button" class="btn add" data-add="${x.team}|win|1" aria-label="Vérifier la victoire des ${TEAMS[x.team].name} avec ma cote">Vérifier</button>`) },
-    { h: 'Forme ext. / dom.', t: 'Bilan sur les 10 derniers matchs', v: g => `${L.teams[g.a].l10} / ${L.teams[g.h].l10}` }, { h: 'Handicap dom.', v: g => (g.odds?.spread == null ? '–' : sg(g.odds.spread)) }, { h: 'Ligne de points', v: g => f1(g.odds?.total) },
-    { h: 'Notre projection', t: 'Score attendu par notre modèle, extérieur puis domicile, sans compter les blessures', v: g => { const q = predictGame(M, g); return `${Math.round(q.away)}-${Math.round(q.home)}`; } }, { h: 'À surveiller', v: g => alerts(g, predictGame(M, g)) || '–' }];
-  return [`<div class="hero band">${court}<h1>Paris probables, soirée du ${day(night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="sub">Joueurs et équipes, sur ${plural(gs.length, 'match')}. ${at ? `Cotes DraftKings relues à ${hour(at)}.` : 'Les cotes joueurs ne sont pas encore publiées.'}</p></div>
-    <section class="band soft"><div class="cols2"><div><h2>Ticket du soir</h2><p style="margin-top:12px">Deux paris à 65 % de chances ou plus, aux meilleures cotes, dans deux matchs différents. ${kept ? `Publié le ${day(pub.at, { day: 'numeric', month: 'long' })} à ${hour(pub.at)} et figé depuis.` : pub ? 'Proposition du moment, différente du ticket enregistré dans l’historique.' : 'Version provisoire : le ticket est figé dans les 12 heures avant le premier match.'}</p><p style="margin-top:12px">Un pari n’existe pas chez votre bookmaker ? Touchez « Pas chez moi » : il est remplacé, ou prenez un des autres paliers indiqués.</p>${gone.keys.length ? `<p style="margin-top:8px"><button type="button" class="btn" id="regone">Réafficher ${gone.keys.length > 1 ? `les ${gone.keys.length} paris masqués` : 'le pari masqué'}</button></p>` : ''}<p style="margin-top:12px">Chez votre bookmaker, la cote totale doit dépasser la cote minimale. Sinon, ne le jouez pas.</p><p style="margin-top:8px"><a class="link" href="#historique">Voir l’historique des paris</a></p></div>${draft.ticket.length > 1 ? ticketCard(draft, all) : '<p class="note">Pas de ticket pour l’instant : trop peu de paris cotés atteignent 65 % de chances.</p>'}</div></section>
+  if (!gs.some(g => g.id === ui.fgame)) ui.fgame = '';
+  const [n, ft] = formTable(gs), has = gs.some(g => g.betclic);
+  return [`<div class="hero band">${court}<h1>Joueurs en forme, soirée du ${day(evening(gs[0].date) + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="sub">Les joueurs qui font mieux que leur saison et qui jouent ce soir-là, sur ${plural(gs.length, 'match')}. À vous de composer vos paris.</p></div>
+    <section class="band">${formCards(gs, 9)}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>
+    <section class="band soft"><h2>Par statistique</h2><div class="filters" style="margin-top:14px"><label>Statistique<select id="fstat">${statOptions(ui.fstat)}</select></label><label>Match<select id="fgame">${options([['', 'Toute la soirée'], ...gs.map(g => [g.id, `${TEAMS[g.a].name} à ${TEAMS[g.h].name}`])], ui.fgame)}</select></label></div>
+      ${n ? ft : '<p class="wait">Aucun joueur au-dessus de sa moyenne avec ces filtres.</p>'}
+      <div class="head" style="margin-top:16px"><p class="note">Joueurs à 20 minutes ou plus, au-dessus de leur moyenne sur 5 matchs. Une bonne série retombe souvent : comparez toujours avec la saison et avec la colonne « 8 fois sur 10 ».</p>${n > 12 && !ui.fmore ? '<button class="btn" id="fmore">Afficher plus de joueurs</button>' : ''}</div></section>
+    <section class="band"><div class="head"><h2>Victoires</h2><a class="link" href="#historique">Historique</a></div>${winTable(gs)}
+      <p class="note" style="margin-top:14px">${has ? `Cotes Betclic relues ${db.betclicAt ? `à ${hour(db.betclicAt)}` : 'récemment'} : vérifiez-les avant de jouer. ` : ''}Les chances viennent du marché, marge retirée${tr?.games ? ` : cette saison, son favori a gagné ${pc(tr.market / tr.games)} du temps` : ''}. Une équipe en forme n’est pas forcément un bon pari : sa cote baisse aussi.</p></section>
     ${calculator()}
-    <section class="band soft"><div class="head"><h2>Les meilleurs paris</h2>${levelSeg()}</div>
-      <div class="filters"><label>Type de pari<select id="pkstat">${options([['', 'Tous les paris'], ['win', 'Victoire d’une équipe'], ...Object.entries(RSTATS).map(([k, [l]]) => [k, l])], ui.pkstat)}</select></label><label>Match<select id="pkgame">${options([['', 'Toute la soirée'], ...gs.map(g => [g.id, `${TEAMS[g.a].name} à ${TEAMS[g.h].name}`])], ui.pkgame)}</select></label></div>
-      ${list.length ? pickTable('pk1', list.slice(0, show), true, all) : '<p class="wait">Aucun pari coté à ce niveau avec ces filtres.</p>'}
-      <div class="head" style="margin-top:16px"><p class="note">« + de 4,5 » veut dire 5 ou plus. Seuls les titulaires et les cotes de 1,30 ou plus sont proposés, car les autres manquent souvent chez les bookmakers français. Les chances mélangent l’avis du marché (80 %) et nos statistiques (20 %) : forme, régularité, défense adverse. Les joueurs blessés ou incertains sont écartés.</p>${list.length > 10 && !ui.pkmore ? '<button class="btn" id="pkmore">Afficher plus de choix</button>' : ''}</div></section>
-    <section class="band"><h2 style="margin-bottom:12px">Victoires</h2>${table('pk2', mcols, gs)}
-      <p class="note" style="margin-top:14px">${tr?.games ? `Pour le vainqueur, fiez-vous au marché : cette saison, son favori a gagné ${pc(tr.market / tr.games)} du temps, contre ${pc(tr.model / tr.games)} pour le nôtre. ` : ''}Une équipe en forme n’est pas forcément un bon pari : sa cote baisse aussi. Cotes ${esc(gs.find(g => g.odds?.by)?.odds.by ?? 'du bookmaker')}, elles varient d’un site à l’autre.</p></section>
-    <section class="band soft"><div class="cols2"><div><h2>Avant de miser</h2><p style="margin-top:12px">Un pari probable n’est pas un pari rentable. Rejoués avec de vraies cotes, 22 490 paris sur les joueurs, d’octobre au 28 décembre 2026, auraient rendu en moyenne 92 € pour 100 € misés.</p><p style="margin-top:12px">Combiner fait vite chuter les chances : trois choix à 70 % ne passent ensemble que 34 % du temps. Et la marge du bookmaker s’applique à chaque pari ajouté.</p></div>
-      <div><h2>Limites</h2><p style="margin-top:12px">Le modèle ne connaît ni les rotations annoncées à la dernière minute, ni les consignes du coach, ni l’effet du forfait d’un coéquipier. Vérifiez les compositions juste avant le match.</p><p style="margin-top:12px">Les jeux d’argent sont interdits aux moins de 18 ans et peuvent rendre dépendant. Aide gratuite et anonyme : Joueurs Info Service, 09 74 75 13 13.</p></div></div></section>`, () => {
-    const still = () => { const y = scrollY; render(); scrollTo(0, y); };
-    bindCalculator(still);
-    main.querySelectorAll('[data-gone]').forEach(b => { b.onclick = () => { const [who, k, t] = b.dataset.gone.split('|'); gone.keys.push([who, k, Number(t)]); saveGone(); still(); }; });
-    document.getElementById('regone')?.addEventListener('click', () => { gone.keys = []; saveGone(); still(); });
-    onLevel(render); onAdd();
-    for (const id of ['pkstat', 'pkgame']) document.getElementById(id).onchange = e => { ui[id] = e.target.value; ui.pkmore = false; render(); document.getElementById(id).focus({ preventScroll: true }); };
-    document.getElementById('pkmore')?.addEventListener('click', () => { ui.pkmore = true; render(); });
+    <section class="band"><div class="cols2"><div><h2>Avant de miser</h2><p style="margin-top:12px">Un pari probable n’est pas un pari rentable. Rejoués avec de vraies cotes, 22 490 paris sur les joueurs, d’octobre au 28 décembre 2026, auraient rendu en moyenne 92 € pour 100 € misés.</p><p style="margin-top:12px">Combiner fait vite chuter les chances : trois choix à 70 % ne passent ensemble que 34 % du temps. Et la marge du bookmaker s’applique à chaque pari ajouté.</p></div>
+      <div><h2>Limites</h2><p style="margin-top:12px">Le site ne connaît ni les rotations annoncées à la dernière minute, ni les consignes du coach, ni l’effet du forfait d’un coéquipier. Vérifiez les compositions juste avant le match.</p><p style="margin-top:12px">Les jeux d’argent sont interdits aux moins de 18 ans et peuvent rendre dépendant. Aide gratuite et anonyme : Joueurs Info Service, 09 74 75 13 13.</p></div></div></section>`, () => {
+    bindCalculator(() => { const y = scrollY; render(); scrollTo(0, y); });
+    onAdd();
+    for (const id of ['fstat', 'fgame']) document.getElementById(id).onchange = e => { ui[id] = e.target.value; ui.fmore = false; const y = scrollY; render(); scrollTo(0, y); document.getElementById(id).focus({ preventScroll: true }); };
+    document.getElementById('fmore')?.addEventListener('click', () => { ui.fmore = true; const y = scrollY; render(); scrollTo(0, y); });
   }];
 }
 
@@ -405,9 +414,8 @@ function context(g) {
     ['Notre projection', `${Math.round(q.away)}-${Math.round(q.home)}`, `total ${Math.round(q.total)}, sans compter les blessures`],
     [`${TEAMS[g.a].name} à l’extérieur`, L.teams[g.a].away, `repos : ${rest(g.a).toLowerCase()}`], [`${TEAMS[g.h].name} à domicile`, L.teams[g.h].home, `repos : ${rest(g.h).toLowerCase()}`]])}</section>`;
 }
-function gamePicks(g) {
-  const list = g.state === 'pre' ? best(offers(M, g, idsOf(g)), LEVELS[ui.level]).slice(0, 8) : [], all = g.state === 'pre' ? offers(M, g, idsOf(g)) : [];
-  return `<section class="band" style="padding-top:0"><div class="head"><h2>Paris probables du match</h2>${levelSeg()}</div>${list.length ? pickTable('gp', list, false, all) : '<p class="note">Aucun pari coté à ce niveau pour l’instant. Les cotes joueurs arrivent la veille ou le jour du match.</p>'}<p class="note" style="margin-top:12px"><a class="link" href="#paris">Voir toute la soirée</a></p></section>`;
+function gameForm(g) {
+  return `<section class="band" style="padding-top:0"><h2 style="margin-bottom:14px">Joueurs en forme</h2>${formCards([g])}<p class="note" style="margin-top:12px">${FORM_NOTE}</p></section>`;
 }
 function projections(g) {
   const side = (id, opp) => {
@@ -529,14 +537,13 @@ function preview(g) {
   };
   const label = { l1: 'Dernier match', l5: '5 derniers matchs', l10: '10 derniers matchs', avg: 'Saison' };
   return [`<div class="hero band">${court}<h1>${TEAMS[g.a].name} chez les ${TEAMS[g.h].name}</h1><p class="sub">${g.state === 'in' ? `En direct, ${g.as}-${g.hs} · ${esc(g.detail)}` : g.done ? `Terminé, ${g.as}-${g.hs}. La feuille de match arrive.` : `${day(g.date, { weekday: 'long', day: 'numeric', month: 'long' })} à ${hour(g.date)}, heure locale.`}${g.note ? ' ' + esc(g.note) + '.' : ''}</p></div>
-    ${context(g)}${gamePicks(g)}
+    ${context(g)}${gameForm(g)}
     <section class="band soft"><div class="head"><h2>Face à face</h2><div class="seg" role="group" aria-label="Période">${Object.entries(label).map(([k, l]) => `<button type="button" id="sp-${k}" data-span="${k}" aria-pressed="${ui.gspan === k}">${l}</button>`).join('')}</div></div>
       <table class="duel"><thead><tr><td>${logo(g.a)} ${TEAMS[g.a].name}</td><th></th><td>${logo(g.h)} ${TEAMS[g.h].name}</td></tr></thead><tbody>${duel}</tbody></table>
       <p class="note" style="margin-top:14px">Le meilleur chiffre est encadré. ${h2h.length ? `Déjà joué cette saison : ${h2h.map(x => `<a class="link" href="#match-${esc(x.g.id)}">${TEAMS[x.win ? g.a : g.h].name} ${Math.max(x.f, x.c)}-${Math.min(x.f, x.c)}, le ${day(x.g.date)}</a>`).join(' ; ')}` : 'Première rencontre de la saison entre ces deux équipes.'}</p></section>
     <section class="band" style="padding-bottom:0"><h2>Valeurs régulières</h2><p class="note" style="margin:8px 0 14px">Total atteint ou dépassé dans au moins 80 % des 10 derniers matchs du joueur. Joueurs les plus utilisés, forfaits exclus.</p><div class="cols2">${safe(g.a)}${safe(g.h)}</div></section>
     ${projections(g)}${defence(g)}
     ${block(A)}${block(H)}<div class="band"><p class="note">Moyennes par match sur la période choisie, calculées sur les matchs réellement joués par chaque joueur. Les joueurs forfaits sont grisés. Int : interceptions. Ctr : contres. BP : ballons perdus. LF : lancers francs. Les blessures viennent d’ESPN et peuvent changer jusqu’au coup d’envoi.</p></div>`, () => {
-    onLevel(render); onAdd();
     main.querySelectorAll('[data-span]').forEach(b => { b.onclick = () => { ui.gspan = b.dataset.span; render(); document.getElementById(b.id).focus({ preventScroll: true }); }; });
   }];
 }

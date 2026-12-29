@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEvent, parseBox, parseInjuries, parseOdds, parseProps, decimal, currentSeason } from '../update.js';
+import { parseEvent, parseBox, parseInjuries, parseOdds, parseProps, parseBetclic, decimal, currentSeason } from '../update.js';
 import { build, teamSpan, hits, floor80, lines, line, leaders, playerForm } from '../public/stats.js';
 
 const ev = (o = {}) => ({
@@ -77,4 +77,10 @@ test('cotes joueurs : une échelle incohérente est écartée', () => {
   assert.deepEqual(parseProps([...ok, p('Rebounds Milestones', 1, 3, 2.55)]), []);
   assert.deepEqual(parseProps([ok[0], p('Rebounds Milestones', 1, 3, 2.55)]), []);
   assert.deepEqual(parseProps([p('Steals Milestones', 1, 2, 2), { type: { name: 'First Basket' } }, p('Points Milestones', 2, 10, 1.5)]), []);
+});
+test('cotes Betclic rattachées au bon match', () => {
+  const g = (id, h, a, date) => ({ id, h, a, date }), games = [g('1', 'LAL', 'LAC', '2026-12-30T03:30Z'), g('2', 'LAL', 'LAC', '2027-01-02T03:30Z'), g('3', 'POR', 'BKN', '2026-12-30T03:00Z')];
+  const ev = (h, a, ph, pa, key = 'betclic_fr') => ({ home_team: h, away_team: a, commence_time: '2026-12-30T03:40:00Z', bookmakers: [{ key, markets: [{ key: 'h2h', outcomes: [{ name: a, price: pa }, { name: h, price: ph }] }] }] });
+  assert.deepEqual(parseBetclic([ev('Los Angeles Lakers', 'Los Angeles Clippers', 2.2, 1.6), ev('Portland Trail Blazers', 'Brooklyn Nets', 1.3, 3.4), ev('Inconnus', 'Brooklyn Nets', 1.3, 3.4)], games), { 1: { h: 2.2, a: 1.6 }, 3: { h: 1.3, a: 3.4 } });
+  assert.deepEqual(parseBetclic([ev('Los Angeles Lakers', 'LA Clippers', 2, 1.8, 'autre'), { home_team: 'Los Angeles Lakers' }], games), {});
 });

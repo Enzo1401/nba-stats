@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { build } from '../public/stats.js';
-import { cdf, atLeast, newState, learn, project, defFactor, offers, best, playable, marketHome, ticketOf, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
+import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, bargains, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
 
 test('lois de probabilité', () => {
   assert.ok(Math.abs(cdf(0) - .5) < 1e-6 && Math.abs(cdf(1.96) - .975) < 1e-3);
@@ -17,38 +16,29 @@ test('lois de probabilité', () => {
 const row = (id, team, fgm) => [id, team, 1, 34, fgm, 20, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 0, 0];
 const games = Array.from({ length: 30 }, (_, i) => ({ id: String(i), date: new Date(Date.UTC(2026, 10, 1 + i, 0)).toISOString(), done: true, counts: true, h: 'BOS', a: 'NY', hs: 20, as: 12, odds: { h: 1.5, a: 2.8 }, box: [row('1', 'BOS', 10), row('2', 'NY', i % 2 ? 2 : 10)] }));
 const players = { 1: { name: 'A', pos: 'G' }, 2: { name: 'B', pos: 'F' } };
-test('projection et choix d’un joueur régulier', () => {
+test('projection d’un joueur régulier', () => {
   const S = newState(players);
   games.forEach(g => learn(S, g));
   assert.ok(Math.abs(project(S, '1', null, 'pts').mean - 20) < 1);
   assert.equal(defFactor(S, 'LAL', 'G', 'pts'), 1);
   assert.equal(project(S, 'inconnu', 'NY', 'pts'), null);
-  const g = { id: 'x', h: 'BOS', a: 'NY', date: '2026-12-02T00:00Z', odds: { h: 1.5, a: 2.8 }, props: [['1', 'pts', 15, 1.3], ['1', 'pts', 30, 3], ['2', 'pts', 10, 1.5]] };
-  const all = offers(S, g, [{ id: '1', team: 'BOS' }]);
-  assert.deepEqual(all.map(x => [x.id ?? x.team, x.t]), [['BOS', 1], ['NY', 1], ['1', 15], ['1', 30]]); // le joueur 2 est indisponible
-  assert.ok(all[2].p > .75 && all[3].p < .35 && Math.abs(all[2].value - all[2].p * 1.3) < 1e-9);
-  assert.deepEqual(best([...all, { ...all[2], value: 9 }], ['', .7, 1]).map(x => [x.id, x.value]), [['1', 9]]);
 });
-test('un ticket prend un seul pari par match', () => {
-  const x = (g, id, value) => ({ g: { id: g }, id, min: 30, p: .7, o: 1.4, value });
-  assert.deepEqual(ticketOf([x('a', 1, 1), x('a', 2, 1.1), x('b', 3, .9)]).map(x => x.id), [2, 3]);
-  // ni palier trop facile, ni remplaçant : introuvables chez les bookmakers français
-  assert.deepEqual([{ k: 'pts', o: 1.2, min: 30 }, { k: 'pts', o: 1.4, min: 20 }, { k: 'pts', o: 1.4, min: 30 }, { k: 'win', o: 1.2 }].map(playable), [false, false, true, true]);
+test('vainqueur probable et cotes Betclic généreuses', () => {
+  const g = { id: 'x', h: 'BOS', a: 'NY', odds: { by: 'DK', h: 1.9, a: 1.9 } };
+  assert.equal(winner({ ...g, odds: null }), null);
+  assert.deepEqual([winner(g).team, winner(g).o, winner(g).by], ['BOS', 1.9, 'DK']);
+  const b = { ...g, betclic: { h: 1.85, a: 2.1 } };
+  assert.deepEqual([winner(b).o, winner(b).by], [1.85, 'Betclic']);
+  assert.deepEqual([bargains(g), bargains(b).map(x => [x.team, x.o])], [[], [['NY', 2.1]]]);
 });
-test('les paris sont figés une seule fois, avant le premier match', () => {
-  const start = Date.UTC(2026, 11, 2, 0), H = 36e5, date = new Date(start).toISOString();
-  const pre = { date, state: 'pre', counts: true, odds: { h: 1.25, a: 4 }, props: [['1', 'pts', 15, 1.3]] };
-  const db = { players, injuries: {}, games: [...games, { ...pre, id: 'n', h: 'BOS', a: 'NY' }, { ...pre, id: 'm', h: 'LAL', a: 'GS', props: [] }] };
-  const L = build(db);
-  assert.equal(publish([], db, L, start - 13 * H), null);
-  const e = publish([], db, L, start - 5 * H);
-  assert.equal(e.night, '2026-12-01');
-  assert.equal(e.ticket.length, 2);
-  assert.ok(e.levels[0].some(x => x.id === '1' && x.o === 1.3));
-  assert.equal(publish([e], db, L, start - 4 * H), null);
-  assert.equal(publish([], db, L, start + H), null);
-  const hurt = { ...db, injuries: { 1: { team: 'BOS', out: false } } };
-  assert.equal(publish([], hurt, build(hurt), start - 5 * H), null); // le joueur, puis son équipe, sortent du ticket
+test('les vainqueurs sont figés une seule fois, avant le premier match', () => {
+  const start = Date.UTC(2026, 11, 2, 0), H = 36e5;
+  const db = { games: [...games, { id: 'n', date: new Date(start).toISOString(), state: 'pre', counts: true, h: 'BOS', a: 'NY', odds: { by: 'DK', h: 1.25, a: 4 } }] };
+  assert.equal(publish([], db, start - 13 * H), null);
+  const e = publish([{ night: '2026-12-01', ticket: [] }], db, start - 5 * H);
+  assert.deepEqual([e.night, e.wins.map(x => x.team), e.good], ['2026-12-01', ['BOS'], []]);
+  assert.equal(publish([e], db, start - 4 * H), null);
+  assert.equal(publish([], db, start + H), null);
 });
 test('règlement : passé, raté, en attente, annulé', () => {
   const G = new Map([['0', games[0]], ['w', { id: 'w', done: false }]]), at = (id, g, t) => settle({ id, g, k: 'pts', t }, G, Date.UTC(2026, 11, 1), '2026-11-01').st;

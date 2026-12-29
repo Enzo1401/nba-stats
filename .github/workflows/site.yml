@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 * * * *' # toutes les heures
+    - cron: '7,37 * * * *' # deux fois par heure : GitHub saute souvent des déclenchements
   workflow_dispatch:
 permissions:
   contents: write # enregistre public/history.json
@@ -31,13 +31,15 @@ jobs:
           key: season-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: season-
       - run: npm run update
-      - name: Enregistrer les paris publiés
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }} # facultatif : cotes Betclic, via the-odds-api.com
+      - name: Enregistrer les vainqueurs probables
         run: |
           git add public/history.json
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Paris publiés avant la soirée"
+          git commit -m "Vainqueurs probables avant la soirée"
           git pull --rebase origin main
           git push origin HEAD:main
       - uses: actions/configure-pages@v5
