@@ -2,6 +2,7 @@ import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, 
 import { refresh, get, parseEvent, parseMatch } from './live.js';
 import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, chanceNow, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
+const VERSION = new URL(import.meta.url).searchParams.get('v');
 const main = document.getElementById('main'), tip = document.getElementById('tip');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const f1 = x => (x == null ? '–' : x.toFixed(1).replace('.', ',').replace('-', '−'));
@@ -711,7 +712,7 @@ function use(next) {
   const same = db && JSON.stringify([db.injuries, db.betclicAt, db.games]) === JSON.stringify([next.injuries, next.betclicAt, next.games]);
   G = new Map(next.games.map(g => [g.id, g])); db = next;
   if (!same) { L = build(db); M = trained(db); }
-  document.getElementById('foot').textContent = `Saison ${db.season - 1}-${db.season}, saison régulière. Données ESPN mises à jour le ${day(db.updated, { day: 'numeric', month: 'long' })} à ${hour(db.updated)}. Site indépendant, sans lien avec la NBA.`;
+  document.getElementById('foot').textContent = `Saison ${db.season - 1}-${db.season}, saison régulière. Données ESPN mises à jour le ${day(db.updated, { day: 'numeric', month: 'long' })} à ${hour(db.updated)}. Site indépendant, sans lien avec la NBA.${VERSION ? ` Version ${VERSION}.` : ''}`;
   return !same;
 }
 // Données enregistrées par la mise à jour programmée.
@@ -745,7 +746,6 @@ const marks = [];
 history.replaceState({ n: at }, '');
 addEventListener('scroll', () => { marks[at] = scrollY; }, { passive: true });
 // Une appli gardée ouverte ne se recharge jamais seule : on compare sa version à celle en ligne (« ?v= » posé au déploiement).
-const VERSION = new URL(import.meta.url).searchParams.get('v');
 let checked = 0, newer = '';
 async function checkVersion() {
   if (!VERSION || Date.now() - checked < 6e4) return;

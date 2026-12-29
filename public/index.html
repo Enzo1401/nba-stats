@@ -11,9 +11,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Sofia+Sans+Condensed:wght@700;800&display=swap">
 <link rel="stylesheet" href="style.css">
-<script>if (navigator.standalone) document.documentElement.classList.add('app')</script>
+<script>if ('standalone' in navigator) document.documentElement.classList.add('ios', navigator.standalone ? 'app' : 'web')</script>
 </head>
 <body>
+<div class="cap" aria-hidden="true"></div>
 <header class="top">
   <a class="brand" href="#accueil">Stats NBA</a>
   <nav aria-label="Sections">

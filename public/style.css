@@ -168,7 +168,10 @@ section[id]{scroll-margin-top:48px}
 @media(prefers-reduced-motion:reduce){.pop,.feed .new{animation:none}}
 @media(max-width:600px){.board{grid-template-columns:minmax(0,1fr);gap:6px}.board .logo{width:36px;height:36px;font-size:14px}.board b{font-size:52px}.board a{font-size:27px}.quarters{width:100%}.quarters th,.quarters td{padding-inline:6px}}
 /* Encoche et barre d'état : rien ne passe dessous, même en défilant.
-   .app = site ouvert depuis l'écran d'accueil d'un iPhone : iOS y floute les 33 points sous l'heure. */
-:root{--inset:env(safe-area-inset-top)}.app{--inset:max(34px,env(safe-area-inset-top));--air:4px}
+   iOS 26 floute le haut de la page, sauf si un vrai élément fixe, opaque et haut de plus de 10 points l'occupe : c'est .cap
+   (un ::before ne compte pas). Par sûreté, l'en-tête commence aussi sous les 33 points que ce flou peut couvrir.
+   .app = site ouvert depuis l'écran d'accueil. */
+:root{--inset:env(safe-area-inset-top)}.ios{--inset:max(16px,env(safe-area-inset-top))}.app{--inset:max(34px,env(safe-area-inset-top));--air:4px}
 body{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
-@media(max-width:860px){body::before{content:"";position:fixed;inset:0 0 auto;height:var(--inset);background:var(--on);z-index:7}.jump{top:var(--inset)}section[id]{scroll-margin-top:calc(48px + var(--inset))}}
+.cap{display:none}
+@media(max-width:860px){.cap{display:block;position:fixed;top:0;left:0;right:0;height:var(--inset);background:var(--on);z-index:7;pointer-events:none}.jump{top:var(--inset)}section[id]{scroll-margin-top:calc(48px + var(--inset))}}
