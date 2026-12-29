@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, teamTicket, bargains, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
+import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, teamTicket, bargains, chanceNow, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
 
 test('lois de probabilité', () => {
   assert.ok(Math.abs(cdf(0) - .5) < 1e-6 && Math.abs(cdf(1.96) - .975) < 1e-3);
@@ -27,9 +27,12 @@ test('vainqueur probable et cotes Betclic généreuses', () => {
   const g = { id: 'x', h: 'BOS', a: 'NY', odds: { by: 'DK', h: 1.9, a: 1.9 } };
   assert.equal(winner({ ...g, odds: null }), null);
   assert.deepEqual([winner(g).team, winner(g).o, winner(g).by], ['BOS', 1.9, 'DK']);
-  const b = { ...g, betclic: { h: 1.85, a: 2.1 } };
+  const b = { ...g, betclic: { h: 1.85, a: 2.1, home: .5 } };
   assert.deepEqual([winner(b).o, winner(b).by], [1.85, 'Betclic']);
   assert.deepEqual([bargains(g), bargains(b).map(x => [x.team, x.o])], [[], [['NY', 2.1]]]);
+  // le marché a bougé depuis la lecture de Betclic, ou son avis d'alors est inconnu : aucune bonne cote
+  assert.deepEqual([bargains({ ...b, betclic: { ...b.betclic, home: .55 } }), bargains({ ...b, betclic: { h: 1.85, a: 2.1 } })], [[], []]);
+  assert.equal(chanceNow({ ...b, betclic: { ...b.betclic, home: .55 } }, 'BOS'), .5);
 });
 test('les vainqueurs sont figés une seule fois, avant le premier match', () => {
   const start = Date.UTC(2026, 11, 2, 0), H = 36e5;

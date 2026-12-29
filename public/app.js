@@ -1,5 +1,5 @@
 import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
-import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
+import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, chanceNow, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
 const main = document.getElementById('main'), tip = document.getElementById('tip');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -281,7 +281,7 @@ const oddsOf = legs => (legs.every(l => l.o) ? legs.reduce((a, l) => a * l.o, 1)
 // Cote Betclic actuelle d'une victoire, tant que le match n'a pas commencé.
 const betclicOf = l => { const g = G.get(l.g); return l.k === 'win' && g?.state === 'pre' && g.betclic ? (g.h === l.team ? g.betclic.h : g.betclic.a) : null; };
 function ticketCard(e) {
-  const legs = legsOf(e, e.ticket), p = legs.reduce((a, l) => a * l.p, 1), st = settleTicket(legs), o = oddsOf(legs);
+  const legs = legsOf(e, e.ticket).map(l => (betclicOf(l) && G.get(l.g).betclic.home ? { ...l, p: chanceNow(G.get(l.g), l.team) } : l)), p = legs.reduce((a, l) => a * l.p, 1), st = settleTicket(legs), o = oddsOf(legs);
   const mineOdds = legs.map(betclicOf), bc = mineOdds.every(Boolean) ? mineOdds.reduce((a, x) => a * x, 1) : null;
   return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>${stTag(st)}</div>${legs.map(l => {
     const g = G.get(l.g), warn = l.st === 'wait' && warnOf(l);

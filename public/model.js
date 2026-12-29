@@ -136,11 +136,16 @@ export function winner(g) {
 }
 // Ticket équipes : les deux vainqueurs les plus probables. À trois et plus, il passe moins d'un soir sur deux.
 export const teamTicket = wins => [...wins].sort((a, b) => b.p - a.p).slice(0, 2);
+// Chances d'une équipe à comparer aux cotes Betclic. Celles-ci sont relues moins souvent que le marché : si le marché a
+// bougé entre-temps, on garde l'estimation la plus basse, sinon chaque nouvelle ferait apparaître une fausse bonne cote.
+export function chanceNow(g, team) {
+  const side = home => (home == null ? 0 : team === g.h ? home : 1 - home);
+  return Math.min(side(marketHome(g.odds)), side(g.betclic?.home));
+}
 // Cote trop généreuse de Betclic, d'un côté ou de l'autre, par rapport au marché.
 export function bargains(g) {
-  const home = marketHome(g.odds);
-  if (home == null || !g.betclic) return [];
-  return [[g.h, home, g.betclic.h], [g.a, 1 - home, g.betclic.a]].filter(([, p, o]) => p * o >= 1).map(([team, p, o]) => ({ team, g: g.id, k: 'win', t: 1, p, o, by: 'Betclic' }));
+  if (!g.betclic) return [];
+  return [[g.h, g.betclic.h], [g.a, g.betclic.a]].map(([team, o]) => ({ team, g: g.id, k: 'win', t: 1, p: chanceNow(g, team), o, by: 'Betclic' })).filter(x => x.p * x.o >= 1);
 }
 
 // Fige les vainqueurs de la prochaine soirée, une seule fois, dans les 12 heures avant le premier match.

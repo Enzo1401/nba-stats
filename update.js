@@ -3,7 +3,7 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { TEAMS } from './public/stats.js';
-import { backtest, publish } from './public/model.js';
+import { backtest, publish, marketHome } from './public/model.js';
 
 const PROPS = id => `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=`;
 const API = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
@@ -179,7 +179,8 @@ export async function update({ full = true, log = console.log } = {}) {
       const r = await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/odds?bookmakers=betclic_fr&markets=h2h&oddsFormat=decimal&apiKey=${encodeURIComponent(process.env.ODDS_API_KEY)}`, { signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('service injoignable'); });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const odds = parseBetclic(await r.json(), soon);
-      for (const g of soon) g.betclic = odds[g.id];
+      // `home` : avis du marché au même instant, pour comparer des cotes prises ensemble.
+      for (const g of soon) g.betclic = odds[g.id] && { ...odds[g.id], home: marketHome(g.odds) };
       db.betclicAt = Date.now();
       log(`Cotes Betclic : ${Object.keys(odds).length} match(s), ${r.headers.get('x-requests-remaining') ?? '?'} appels restants ce mois-ci.`);
     } catch (e) { log(`Cotes Betclic non actualisées : ${e.message}`); }
