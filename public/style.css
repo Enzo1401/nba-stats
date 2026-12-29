@@ -136,7 +136,7 @@ section[id]{scroll-margin-top:48px}
 @media(min-width:861px){.top{position:sticky;top:0;z-index:5;flex-wrap:nowrap;gap:4px 18px}.find{flex:0 1 220px}.jump{top:51px}section[id]{scroll-margin-top:99px}}
 @media(max-width:860px){
   body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
-  .top{flex-wrap:nowrap;gap:16px;padding-block:calc(18px + env(safe-area-inset-top)) 12px}.brand{padding-block:4px;flex:none}.find{flex:1 1 0}.find input{min-height:44px}
+  .top{flex-wrap:nowrap;gap:16px;padding-block:calc(var(--inset) + var(--air,18px)) 12px}.brand{padding-block:4px;flex:none}.find{flex:1 1 0}.find input{min-height:44px}
   nav{position:fixed;inset:auto 0 0;z-index:6;margin:0;overflow:visible;background:var(--on);border-top:1px solid #46302a;padding-bottom:env(safe-area-inset-bottom)}
   nav a,nav a:first-child{flex:1;display:grid;justify-items:center;gap:2px;padding:7px 2px 6px;font-size:12px;line-height:1.3;border:0;color:#d3bdb3}nav a.wide{display:none}nav svg{display:block}
   nav a[aria-current],nav a.in{color:#ff8a63;font-weight:600}
@@ -167,6 +167,8 @@ section[id]{scroll-margin-top:48px}
 .pop{display:inline-block;animation:pop .6s cubic-bezier(.16,1,.3,1)}.feed .new{animation:fresh 2.4s ease-out}
 @media(prefers-reduced-motion:reduce){.pop,.feed .new{animation:none}}
 @media(max-width:600px){.board{grid-template-columns:minmax(0,1fr);gap:6px}.board .logo{width:36px;height:36px;font-size:14px}.board b{font-size:52px}.board a{font-size:27px}.quarters{width:100%}.quarters th,.quarters td{padding-inline:6px}}
-/* Encoche et barre d'état : rien ne passe dessous, même en défilant. */
+/* Encoche et barre d'état : rien ne passe dessous, même en défilant.
+   .app = site ouvert depuis l'écran d'accueil d'un iPhone : iOS y floute les 33 points sous l'heure. */
+:root{--inset:env(safe-area-inset-top)}.app{--inset:max(34px,env(safe-area-inset-top));--air:4px}
 body{padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
-@media(max-width:860px){body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--on);z-index:7}.jump{top:env(safe-area-inset-top)}section[id]{scroll-margin-top:calc(48px + env(safe-area-inset-top))}}
+@media(max-width:860px){body::before{content:"";position:fixed;inset:0 0 auto;height:var(--inset);background:var(--on);z-index:7}.jump{top:var(--inset)}section[id]{scroll-margin-top:calc(48px + var(--inset))}}

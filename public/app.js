@@ -744,7 +744,23 @@ let at = history.state?.n ?? 0;
 const marks = [];
 history.replaceState({ n: at }, '');
 addEventListener('scroll', () => { marks[at] = scrollY; }, { passive: true });
+// Une appli gardée ouverte ne se recharge jamais seule : on compare sa version à celle en ligne (« ?v= » posé au déploiement).
+const VERSION = new URL(import.meta.url).searchParams.get('v');
+let checked = 0, newer = '';
+async function checkVersion() {
+  if (!VERSION || Date.now() - checked < 6e4) return;
+  checked = Date.now();
+  try {
+    const v = (await (await fetch('index.html', { cache: 'no-store' })).text()).match(/app\.js\?v=(\w+)/)?.[1];
+    // Une seule tentative par version : jamais de rechargement en boucle.
+    if (v && v !== VERSION && sessionStorage.getItem('v') !== v) newer = v;
+  } catch { /* hors ligne : au prochain passage */ }
+}
+const reload = () => { sessionStorage.setItem('v', newer); location.reload(); };
+checkVersion().then(() => newer && reload());
+setInterval(checkVersion, 3e5);
 addEventListener('hashchange', () => {
+  if (newer) return reload();
   const n = history.state?.n;
   if (n == null) { marks.length = ++at; history.replaceState({ n: at }, ''); } else at = n;
   const y = marks[at] ?? 0;
@@ -811,6 +827,6 @@ async function tick() {
   clearTimeout(timer); timer = setTimeout(tick, db ? 60e3 : 5e3);
 }
 // Au retour sur l'onglet, on relit tout de suite.
-document.addEventListener('visibilitychange', () => { if (db && !document.hidden) { tick(); pulse(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; checkVersion().then(() => newer && reload()); if (db) { tick(); pulse(); } });
 tick();
 pulse();

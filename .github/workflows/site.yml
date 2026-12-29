@@ -42,6 +42,9 @@ jobs:
           git commit -m "Vainqueurs probables avant la soirée"
           git pull --rebase origin main
           git push origin HEAD:main
+      # Chaque version du code a sa propre adresse : jamais un mélange d'anciens et de nouveaux fichiers dans un navigateur.
+      - name: Numéroter la version
+        run: bash version.sh public
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
