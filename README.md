@@ -18,6 +18,10 @@ Il faut Node.js 20 ou plus récent. Il n'y a rien à installer.
 
 Les données viennent d'une interface publique d'ESPN, non documentée et sans garantie : elle peut changer.
 
+## Historique des paris
+
+`public/history.json` reçoit les paris de chaque soirée dans les 12 heures avant le premier match. Une soirée déjà enregistrée n’est jamais réécrite ; l’historique Git en garde la preuve datée.
+
 ## Mise à jour automatique
 
 `.github/workflows/site.yml` actualise les données toutes les heures et déploie `public/` sur GitHub Pages. À activer une fois : Settings, Pages, Source : « GitHub Actions ».

@@ -124,7 +124,7 @@ export const LEVELS = [['Prudent', .8], ['Équilibré', .65], ['Audacieux', .5]]
 export function backtest(db, warm = 100, top = 10) {
   const S = newState(db.players), nights = new Map();
   for (const g of db.games) if (g.counts && g.done && g.box) nights.set(evening(g.date), [...(nights.get(evening(g.date)) ?? []), g]);
-  const res = { levels: Object.fromEntries(LEVELS.map(([, t]) => [t, { n: 0, hit: 0, p: 0 }])), games: 0, model: 0, market: 0, last: {} };
+  const res = { levels: Object.fromEntries(LEVELS.map(([, t]) => [t, { n: 0, hit: 0, p: 0 }])), games: 0, model: 0, market: 0, tickets: [] };
   let seen = 0;
   for (const [night, gs] of nights) {
     if (seen >= warm) {
@@ -132,7 +132,7 @@ export function backtest(db, warm = 100, top = 10) {
         const all = gs.flatMap(g => picks(S, g, g.box.map(r => ({ id: r[0], team: r[1] })), target)).sort((a, b) => b.score - a.score).slice(0, top);
         const L = res.levels[target];
         for (const x of all) { x.value = valueOf(line(x.g.box.find(r => r[0] === x.id)), x.k); x.ok = x.value >= x.t; L.n++; L.hit += x.ok; L.p += x.p; }
-        res.last[target] = { night, list: all };
+        if (target === LEVELS[0][1]) res.tickets.push({ night, legs: ticketOf(all).map(slim) });
       }
       for (const g of gs) {
         const m = marketHome(g.odds);
@@ -144,4 +144,46 @@ export function backtest(db, warm = 100, top = 10) {
     for (const g of gs) { learn(S, g); seen++; }
   }
   return res;
+}
+
+// Ticket du soir : les choix prudents les mieux notés, un seul par match pour qu'ils soient indépendants.
+export function ticketOf(list, n = 3) {
+  const used = new Set();
+  return list.filter(x => !used.has(x.g.id) && used.add(x.g.id)).slice(0, n);
+}
+const slim = ({ id, team, g, k, t, p }) => ({ id, team, g: g.id, k, t, p: Math.round(1000 * p) / 1000 });
+
+// Joueurs disponibles : ni blessure signalée, ni absence de 3 matchs ou plus.
+export const available = (db, L, g) => L.pl.filter(p => (p.team === g.h || p.team === g.a) && !db.injuries?.[p.id] && p.missed < 3).map(p => ({ id: p.id, team: p.team }));
+
+// Fige les paris de la prochaine soirée, une seule fois, dans les 12 heures avant le premier match.
+export function publish(history, db, L, now = Date.now()) {
+  const next = db.games.find(g => g.counts && g.state === 'pre' && Date.parse(g.date) > now);
+  if (!next) return null;
+  const night = evening(next.date), gs = db.games.filter(g => g.counts && evening(g.date) === night);
+  const first = Math.min(...gs.map(g => Date.parse(g.date)));
+  if (history.some(e => e.night === night) || gs.some(g => g.state !== 'pre') || first <= now || first - now > 12 * 36e5) return null;
+  const S = trained(db), levels = {};
+  let ticket = [];
+  for (const [, t] of LEVELS) {
+    const all = gs.flatMap(g => picks(S, g, available(db, L, g), t)).sort((a, b) => b.score - a.score);
+    if (t === LEVELS[0][1]) ticket = ticketOf(all).map(slim);
+    levels[t] = all.slice(0, 10).map(slim);
+  }
+  return { night, at: new Date(now).toISOString(), ticket, levels };
+}
+
+// État d'un pari : 'ok', 'ko', 'wait' ou 'void' (joueur absent ou match annulé : le bookmaker rembourse).
+export function settle(leg, games, now = Date.now(), night) {
+  const g = games.get(leg.g);
+  if (!g) return { st: now - Date.parse(night) > 3 * 864e5 ? 'void' : 'wait' };
+  if (!g.done || !g.box) return { st: 'wait' };
+  const r = g.box.find(x => x[0] === leg.id);
+  if (!r) return { st: 'void' };
+  const value = valueOf(line(r), leg.k);
+  return { st: value >= leg.t ? 'ok' : 'ko', value };
+}
+export function settleTicket(legs) {
+  const st = legs.map(l => l.st);
+  return st.includes('ko') ? 'ko' : st.includes('wait') ? 'wait' : st.includes('ok') ? 'ok' : 'void';
 }

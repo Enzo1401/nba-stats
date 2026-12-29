@@ -101,3 +101,8 @@ tr.off td{color:var(--mute)}tr.off .face{filter:grayscale(1);opacity:.6}
 .rk{display:inline-block;min-width:36px;padding:1px 6px;border-radius:4px;font-size:13px;text-align:center;border:1.5px solid var(--line)}.soft-d{border-color:var(--win)}.hard-d{border-color:var(--loss)}
 .tight{gap:36px 32px}.tight th,.tight td{padding-inline:6px;font-size:14px}
 @media(max-width:600px){#pk1 .who,#pk3 .who,#gp .who{max-width:38vw}.seg{gap:5px}.seg button{padding-inline:10px;font-size:14px}}
+.tickets{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:16px}
+.ticket{background:var(--bg);border:1px solid var(--line);border-top:4px solid var(--field);border-radius:8px;padding:16px}.ticket .head{margin-bottom:6px;align-items:center}
+.leg{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.leg>span:nth-child(2){text-align:end}.leg small{display:block;color:var(--mute);font-size:13px}.leg small .link{padding:0}.leg .warn{color:var(--accent);font-weight:600}
+.dot{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-style:normal;font-weight:700;border:1.5px solid var(--mute)}.dot.ok{background:var(--win);border-color:var(--win);color:light-dark(#fff,#0b1220)}.dot.ko{background:var(--loss);border-color:var(--loss);color:#1c0a04}
+.tot{border-top:1px solid var(--line);padding-top:10px;font-size:15px}

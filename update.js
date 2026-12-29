@@ -2,10 +2,11 @@
 // Incrémental : seule la feuille d'un match terminé et encore inconnu est téléchargée.
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { TEAMS } from './public/stats.js';
-import { backtest } from './public/model.js';
+import { TEAMS, build } from './public/stats.js';
+import { backtest, publish } from './public/model.js';
 
 const API = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+const HISTORY = new URL('./public/history.json', import.meta.url);
 const FILE = new URL('./public/data/season.json', import.meta.url);
 
 async function get(path) {
@@ -134,7 +135,6 @@ export async function update({ full = true, log = console.log } = {}) {
   // Bilan du modèle sur la saison, calculé ici une fois pour toutes les visites.
   if (full || n || !db.track) {
     db.track = backtest(db);
-    for (const l of Object.values(db.track.last)) l.list = l.list.map(({ id, team, g, k, t, p, value, ok }) => ({ id, team, g: g.id, k, t, p: Math.round(100 * p) / 100, value, ok }));
   }
   db.updated = new Date().toISOString();
   await mkdir(new URL('.', FILE), { recursive: true });
@@ -143,6 +143,13 @@ export async function update({ full = true, log = console.log } = {}) {
   const tmp = new URL('./season.tmp', FILE);
   await writeFile(tmp, json);
   await rename(tmp, FILE);
+  // Un historique illisible doit arrêter la mise à jour, jamais être remplacé par un fichier vide.
+  const history = JSON.parse(await readFile(HISTORY, 'utf8'));
+  const entry = publish(history, db, build(db));
+  if (entry) {
+    await writeFile(HISTORY, `[\n${[...history, entry].map(e => JSON.stringify(e)).join(',\n')}\n]\n`);
+    log(`Paris du ${entry.night} publiés.`);
+  }
   log(`${db.games.length} matchs, ${n} nouvelles feuilles, ${failed} échec(s).`);
   return { games: db.games.length, added: n, failed };
 }

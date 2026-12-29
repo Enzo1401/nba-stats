@@ -6,7 +6,7 @@ on:
     - cron: '17 * * * *' # toutes les heures
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # enregistre public/history.json
   pages: write
   id-token: write
 concurrency:
@@ -31,6 +31,15 @@ jobs:
           key: season-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: season-
       - run: npm run update
+      - name: Enregistrer les paris publiés
+        run: |
+          git add public/history.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Paris publiés avant la soirée"
+          git pull --rebase origin main
+          git push origin HEAD:main
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
