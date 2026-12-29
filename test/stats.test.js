@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseEvent, parseBox, parseInjuries, currentSeason } from '../update.js';
+import { build, teamSpan, hits, floor80, line, leaders, playerForm } from '../public/stats.js';
+
+const ev = (o = {}) => ({
+  id: '1', date: '2026-11-01T00:00Z', season: { type: o.type ?? 2 },
+  status: { type: { name: o.name ?? 'STATUS_FINAL', state: 'post', completed: true } },
+  competitions: [{ notes: o.note ? [{ headline: o.note }] : [], competitors: [
+    { homeAway: 'home', score: '110', team: { abbreviation: o.home ?? 'BOS' } }, { homeAway: 'away', score: '100', team: { abbreviation: 'NY' } }] }],
+});
+test('saison à cheval sur deux années', () => {
+  assert.equal(currentSeason(new Date('2026-12-29')), 2027);
+  assert.equal(currentSeason(new Date('2027-04-01')), 2027);
+});
+test('seuls les matchs qui comptent alimentent les statistiques', () => {
+  assert.equal(parseEvent(ev()).counts, true);
+  assert.equal(parseEvent(ev({ note: 'Emirates NBA Cup - Championship' })).counts, false);
+  assert.equal(parseEvent(ev({ note: 'Emirates NBA Cup - Semifinals' })).counts, true);
+  assert.equal(parseEvent(ev({ type: 3 })).counts, false);
+  assert.equal(parseEvent(ev({ type: 1 })), null);
+  assert.equal(parseEvent(ev({ home: 'EAST' })), null);
+  assert.equal(parseEvent(ev({ name: 'STATUS_POSTPONED' })), null);
+});
+test('feuille de match lue par libellé, sans les absents', () => {
+  const { rows } = parseBox({ boxscore: { players: [{ team: { abbreviation: 'BOS' }, statistics: [{
+    labels: ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST', 'TO', 'STL', 'BLK', 'OREB', 'DREB', 'PF', '+/-'],
+    athletes: [{ starter: true, athlete: { id: '7', displayName: 'A' }, stats: ['36', '30', '10-20', '4-9', '6-6', '8', '5', '2', '1', '0', '2', '6', '3', '+12'] },
+      { didNotPlay: true, athlete: { id: '8' }, stats: [] }] }] }] } });
+  assert.equal(rows.length, 1);
+  const s = line(rows[0]);
+  assert.deepEqual([s.pts, s.reb, s.pm, s.fga], [30, 8, 12, 20]);
+  assert.ok(Math.abs(s.gs - 24.5) < 1e-9);
+});
+const row = (id, team, fgm, fga) => [id, team, 1, 30, fgm, fga, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+test('bilan, série, moyennes et forme', () => {
+  const games = [5, 5, 5, 5, 5, 10, 10, 10, 10, 10].map((m, i) => ({ id: String(i), date: `2026-11-${10 + i}`, done: true, counts: true, h: 'BOS', a: 'NY',
+    hs: i ? 2 * m : 0, as: 8, box: [row('1', 'BOS', m, 20), row('2', 'NY', 4, 10)] }));
+  games.push({ ...games[0], id: 'x', counts: false });
+  const L = build({ games, players: { 1: { name: 'A' }, 2: { name: 'B' } } });
+  const { BOS, NY } = L.teams;
+  assert.deepEqual([BOS.w, BOS.l, BOS.streak, NY.streak, BOS.rank], [9, 1, 9, -9, 1]);
+  const p = L.players[1];
+  assert.deepEqual([p.avg.gp, p.avg.pts, p.l5.pts, p.avg.fgp], [10, 15, 20, 37.5]);
+  assert.equal(playerForm(p), 'En feu');
+  assert.equal(leaders(L.pl, 'pts')[0].id, '1');
+  assert.equal(BOS.pace, 15);
+});
+test('période d’équipe et blessures', () => {
+  const g = (f, c) => ({ win: f > c, f, c, diff: f - c, box: null });
+  const s = teamSpan([g(100, 90), g(90, 100), g(110, 100)].slice(-2));
+  assert.deepEqual([s.w, s.l, s.pf, s.diff, s.pace], [1, 1, 100, 0, null]);
+  assert.equal(teamSpan([]).pf, null);
+  const i = parseInjuries({ injuries: [{ injuries: [{ status: 'Day-To-Day', details: { type: 'Knee' }, athlete: { displayName: 'A', team: { abbreviation: 'BOS' }, links: [{ href: 'https://www.espn.com/nba/player/_/id/77/a' }] } }] }] });
+  assert.deepEqual(i, { 77: { team: 'BOS', name: 'A', out: false, part: 'Knee', back: '' } });
+});
+test('régularité : seuil inclus et plancher à 80 %', () => {
+  const log = [30, 20, 19, 25, 22, 8, 21, 24, 28, 20].map(pts => ({ pts, reb: 1, ast: 2 }));
+  assert.deepEqual(hits(log, 'pts', 20), { n: 10, hit: 8, rate: .8 });
+  assert.equal(floor80(log, 'pts'), 20);
+  assert.equal(floor80(log, 'pra'), 23);
+  assert.equal(floor80(log.slice(0, 4), 'pts'), null);
+  assert.equal(hits([], 'pts', 20).rate, null);
+});

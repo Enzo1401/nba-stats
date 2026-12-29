@@ -1,0 +1,39 @@
+name: Mise à jour du site
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *' # toutes les heures
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      # Repart des données de l'heure précédente : seuls les nouveaux matchs sont téléchargés.
+      - uses: actions/cache@v4
+        with:
+          path: public/data
+          key: season-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: season-
+      - run: npm run update
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v4
