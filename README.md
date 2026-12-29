@@ -12,7 +12,7 @@ Il faut Node.js 20 ou plus récent. Il n'y a rien à installer.
 |---|---|
 | `update.js` | télécharge les données ESPN |
 | `public/stats.js` | fait tous les calculs (moyennes, forme, classement) |
-| `public/model.js` | projections, probabilités des paris et bilan sur la saison |
+| `public/model.js` | projections, chances des paris (80 % marché, 20 % statistiques), ticket et règlement |
 | `public/app.js` | affiche les pages |
 | `server.js` | sert le site |
 
@@ -21,6 +21,10 @@ Les données viennent d'une interface publique d'ESPN, non documentée et sans g
 ## Historique des paris
 
 `public/history.json` reçoit les paris de chaque soirée dans les 12 heures avant le premier match. Une soirée déjà enregistrée n’est jamais réécrite ; l’historique Git en garde la preuve datée.
+
+## Cotes
+
+Les cotes des matchs et des joueurs sont celles de DraftKings, publiées par ESPN et relues toutes les heures. Betclic ne fournit pas les siennes : la page Paris permet de saisir ses propres cotes pour les comparer à la cote minimale.
 
 ## Mise à jour automatique
 

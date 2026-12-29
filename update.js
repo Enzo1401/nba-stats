@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { TEAMS, build } from './public/stats.js';
 import { backtest, publish } from './public/model.js';
 
+const PROPS = id => `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=`;
 const API = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 const HISTORY = new URL('./public/history.json', import.meta.url);
 const FILE = new URL('./public/data/season.json', import.meta.url);
@@ -12,11 +13,11 @@ const FILE = new URL('./public/data/season.json', import.meta.url);
 async function get(path) {
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch(API + path, { signal: AbortSignal.timeout(20000) });
+      const r = await fetch(path.startsWith('/') ? API + path : path, { signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error(`HTTP ${r.status} sur ${path}`);
       return await r.json();
     } catch (e) {
-      if (i === 2) throw e;
+      if (i === 2 || e.message.startsWith('HTTP 404')) throw e;
       await new Promise(ok => setTimeout(ok, 1000 * 2 ** i));
     }
   }
@@ -58,6 +59,27 @@ export function parseEvent(e) {
 }
 
 // Ligne : [joueur, équipe, titulaire, min, fgm, fga, 3pm, 3pa, ftm, fta, oreb, dreb, ast, stl, blk, to, pf, +/-]
+const MARKETS = { 'Points': 'pts', 'Rebounds': 'reb', 'Assists': 'ast', '3-Point Field Goals': 'tpm', 'Points + Assists + Rebounds': 'pra', 'Points, Rebounds, and Assists': 'pra' };
+// Paliers cotés par joueur : [joueur, statistique, palier, cote]. DraftKings range parfois un autre marché
+// sous le même nom : une échelle incohérente, ou contraire à la ligne principale, est écartée en entier.
+export function parseProps(items) {
+  const main = new Map(), ladders = new Map();
+  for (const i of items) {
+    const [, total, mark] = i.type?.name?.match(/^(?:Total (.+)|(.+) Milestones)$/) ?? [], k = MARKETS[total ?? mark];
+    const id = i.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1], t = i.current?.target?.value, o = Number(i.odds?.decimal?.value);
+    if (!k || !id || !Number.isFinite(t) || !(o > 1)) continue;
+    const key = `${id} ${k}`;
+    if (total) { if (!main.has(key)) main.set(key, [t + .5, o]); } // la première des deux issues est « plus de »
+    else ladders.set(key, (ladders.get(key) ?? new Map()).set(t, o));
+  }
+  const res = [];
+  for (const [key, l] of ladders) {
+    const steps = [...l].sort((a, b) => a[0] - b[0]), m = main.get(key), [id, k] = key.split(' ');
+    if (!m || steps.some(([, o], i) => i && o <= steps[i - 1][1]) || steps.some(([t, o]) => (t <= m[0] && o > m[1] * 1.1) || (t >= m[0] && o < m[1] * .9))) continue;
+    for (const [t, o] of steps) if (o <= 5) res.push([id, k, t, o]);
+  }
+  return res;
+}
 export function parseBox(summary) {
   const rows = [], players = {};
   for (const side of summary.boxscore?.players ?? []) {
@@ -106,7 +128,7 @@ export async function update({ full = true, log = console.log } = {}) {
       const g = parseEvent(e);
       const o = old.get(e.id);
       // Une fois le match lancé, on garde les cotes d'avant-match.
-      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box });
+      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box, ...(g.state === 'pre' && o?.props && { props: o.props, propsAt: o.propsAt }) });
       else games.delete(e.id);
     }
   }
@@ -128,14 +150,21 @@ export async function update({ full = true, log = console.log } = {}) {
     }
   }));
 
+  // Cotes joueurs des matchs des prochaines 36 heures, relues au plus toutes les 20 minutes.
+  await Promise.all([...games.values()].filter(g => g.counts && g.state === 'pre' && Date.parse(g.date) - Date.now() < 36 * 36e5 && !(Date.now() - g.propsAt < 12e5)).map(async g => {
+    try {
+      const items = [];
+      for (let p = 1, last = 1; p <= last; p++) { const r = await get(PROPS(g.id) + p); last = r.pageCount ?? 1; items.push(...(r.items ?? [])); }
+      g.props = parseProps(items); g.propsAt = Date.now();
+    } catch (e) { if (!e.message.startsWith('HTTP 404')) log(`Cotes joueurs du match ${g.id} non actualisées : ${e.message}`); }
+  }));
+
   // Sans réponse, on garde la liste précédente : elle ne doit pas bloquer les scores.
   db.injuries = await get('/injuries').then(parseInjuries).catch(e => { log(`Blessures non actualisées : ${e.message}`); return db.injuries ?? {}; });
 
   db.games = [...games.values()].sort((x, y) => x.date.localeCompare(y.date) || x.id.localeCompare(y.id));
   // Bilan du modèle sur la saison, calculé ici une fois pour toutes les visites.
-  if (full || n || !db.track) {
-    db.track = backtest(db);
-  }
+  if (full || n || !db.track) db.track = backtest(db);
   db.updated = new Date().toISOString();
   await mkdir(new URL('.', FILE), { recursive: true });
   // Un match par ligne ; écriture atomique pour qu'un visiteur ne lise jamais un fichier tronqué.

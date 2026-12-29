@@ -106,3 +106,7 @@ tr.off td{color:var(--mute)}tr.off .face{filter:grayscale(1);opacity:.6}
 .leg{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.leg>span:nth-child(2){text-align:end}.leg small{display:block;color:var(--mute);font-size:13px}.leg small .link{padding:0}.leg .warn{color:var(--accent);font-weight:600}
 .dot{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-style:normal;font-weight:700;border:1.5px solid var(--mute)}.dot.ok{background:var(--win);border-color:var(--win);color:light-dark(#fff,#0b1220)}.dot.ko{background:var(--loss);border-color:var(--loss);color:#1c0a04}
 .tot{border-top:1px solid var(--line);padding-top:10px;font-size:15px}
+.legform{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}.legform label,.legsum label{font-size:14px;color:var(--mute);display:grid;gap:4px}.legform .main,.legform .note{grid-column:1/-1}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.x{min-width:44px;padding:0;font-size:22px;border-color:var(--line)}
+.legsum{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:end;border-top:1px solid var(--line);padding:12px 0 8px}.legsum p b{font:800 22px/1.2 var(--display)}
+.btn.add{min-height:36px;padding:4px 12px;font-size:14px}.legodd{grid-column:1/-1;display:flex;gap:10px;align-items:center;font-size:14px;color:var(--mute)}.legodd input{width:92px}

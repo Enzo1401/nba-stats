@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEvent, parseBox, parseInjuries, parseOdds, decimal, currentSeason } from '../update.js';
+import { parseEvent, parseBox, parseInjuries, parseOdds, parseProps, decimal, currentSeason } from '../update.js';
 import { build, teamSpan, hits, floor80, lines, line, leaders, playerForm } from '../public/stats.js';
 
 const ev = (o = {}) => ({
@@ -69,4 +69,12 @@ test('cotes converties et face aux lignes', () => {
   const o = { spread: -5.5, total: 220 };
   const x = [{ g: { odds: o }, home: true, diff: 6, f: 113, c: 107 }, { g: { odds: o }, home: false, diff: -6, f: 107, c: 114 }, { g: {}, home: true, diff: 1, f: 1, c: 0 }];
   assert.deepEqual(lines(x), { ats: [1, 2], over: [1, 1] });
+});
+test('cotes joueurs : une échelle incohérente est écartée', () => {
+  const p = (name, id, t, o) => ({ type: { name }, athlete: { $ref: `http://x/athletes/${id}?lang=en` }, current: { target: { value: t } }, odds: { decimal: { value: String(o) } } });
+  const ok = [p('Total Rebounds', 1, 6.5, 1.93), p('Total Rebounds', 1, 6.5, 1.81), p('Rebounds Milestones', 1, 5, 1.4), p('Rebounds Milestones', 1, 7, 1.95)];
+  assert.deepEqual(parseProps(ok), [['1', 'reb', 5, 1.4], ['1', 'reb', 7, 1.95]]);
+  assert.deepEqual(parseProps([...ok, p('Rebounds Milestones', 1, 3, 2.55)]), []);
+  assert.deepEqual(parseProps([ok[0], p('Rebounds Milestones', 1, 3, 2.55)]), []);
+  assert.deepEqual(parseProps([p('Steals Milestones', 1, 2, 2), { type: { name: 'First Basket' } }, p('Points Milestones', 2, 10, 1.5)]), []);
 });
