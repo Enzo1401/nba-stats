@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Stats NBA</title>
 <meta name="claude:search" content="Site de statistiques NBA en français : équipes en forme, classement, meilleurs scoreurs, tableaux triables des équipes et des joueurs, régularité des joueurs selon un seuil choisi, joueurs en forme de la soirée, chances de victoire et historique, avant-matchs, fiches détaillées et feuilles de match. Bandeau orange avec un terrain de basket dessiné.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c0a04">
 <meta name="description" content="Forme des équipes et des joueurs, classements et statistiques de la saison NBA.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23e2481d'/><path d='M1 16h30M16 1v30M5 6q10 10 0 20M27 6q-10 10 0 20' fill='none' stroke='%23210d06' stroke-width='2'/></svg>">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,7 +15,16 @@
 <body>
 <header class="top">
   <a class="brand" href="#accueil">Stats NBA</a>
-  <nav aria-label="Sections"><a href="#accueil">Accueil</a><a href="#matchs">Matchs</a><a href="#paris">Paris</a><a href="#classement">Classement</a><a href="#equipes">Équipes</a><a href="#joueurs">Joueurs</a><a href="#regularite">Régularité</a></nav>
+  <nav aria-label="Sections">
+    <a href="#accueil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Accueil</a>
+    <a href="#matchs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 11h16M8 3v5M16 3v5"/></svg>Matchs</a>
+    <a href="#paris"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v3.5a1.5 1.5 0 0 0 0 3V17H3v-3.5a1.5 1.5 0 0 0 0-3zM14 7v10"/></svg>Paris</a>
+    <a href="#classement" class="wide">Classement</a>
+    <a href="#equipes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6z"/></svg>Équipes</a>
+    <a href="#joueurs"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7"/></svg>Joueurs</a>
+    <a href="#regularite" class="wide">Régularité</a>
+  </nav>
+  <div class="find"><input type="search" id="find" placeholder="Joueur ou équipe" aria-label="Chercher un joueur ou une équipe" autocomplete="off" enterkeyhint="go"><div id="found" hidden></div></div>
 </header>
 <main id="main"><p class="wait">Chargement des statistiques…</p></main>
 <footer id="foot"></footer>
