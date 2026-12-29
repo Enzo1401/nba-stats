@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEvent, parseBox, parseInjuries, currentSeason } from '../update.js';
-import { build, teamSpan, hits, floor80, line, leaders, playerForm } from '../public/stats.js';
+import { parseEvent, parseBox, parseInjuries, parseOdds, decimal, currentSeason } from '../update.js';
+import { build, teamSpan, hits, floor80, lines, line, leaders, playerForm } from '../public/stats.js';
 
 const ev = (o = {}) => ({
   id: '1', date: '2026-11-01T00:00Z', season: { type: o.type ?? 2 },
@@ -55,10 +55,18 @@ test('période d’équipe et blessures', () => {
   assert.deepEqual(i, { 77: { team: 'BOS', name: 'A', out: false, part: 'Knee', back: '' } });
 });
 test('régularité : seuil inclus et plancher à 80 %', () => {
-  const log = [30, 20, 19, 25, 22, 8, 21, 24, 28, 20].map(pts => ({ pts, reb: 1, ast: 2 }));
+  const log = [30, 20, 19, 25, 22, 8, 21, 24, 28, 20].map(pts => ({ pts, reb: 1, ast: 2, pra: pts + 3 }));
   assert.deepEqual(hits(log, 'pts', 20), { n: 10, hit: 8, rate: .8 });
   assert.equal(floor80(log, 'pts'), 20);
   assert.equal(floor80(log, 'pra'), 23);
   assert.equal(floor80(log.slice(0, 4), 'pts'), null);
   assert.equal(hits([], 'pts', 20).rate, null);
+});
+test('cotes converties et face aux lignes', () => {
+  assert.deepEqual([decimal('-200'), decimal('+180'), decimal('EVEN'), decimal('OFF'), decimal(undefined)], [1.5, 2.8, 2, null, null]);
+  assert.equal(parseOdds([]), null);
+  assert.deepEqual(parseOdds([{ provider: { name: 'X' }, spread: -5.5, overUnder: 220, moneyline: { home: { close: { odds: '-200' } }, away: { open: { odds: '+180' } } } }]), { by: 'X', spread: -5.5, total: 220, h: 1.5, a: 2.8 });
+  const o = { spread: -5.5, total: 220 };
+  const x = [{ g: { odds: o }, home: true, diff: 6, f: 113, c: 107 }, { g: { odds: o }, home: false, diff: -6, f: 107, c: 114 }, { g: {}, home: true, diff: 1, f: 1, c: 0 }];
+  assert.deepEqual(lines(x), { ats: [1, 2], over: [1, 1] });
 });

@@ -97,3 +97,7 @@ tr.off td{color:var(--mute)}tr.off .face{filter:grayscale(1);opacity:.6}
 .rate{font:800 21px/1 var(--display)}.pc{display:inline-block;width:46px;color:var(--mute)}
 .marks{display:inline-flex;gap:3px}.marks a{min-width:28px;padding:5px 3px;text-align:center;border-radius:4px;font-size:14px;line-height:1.2;border:1.5px solid var(--line);color:var(--mute)}.marks a.ok{background:var(--win);border-color:var(--win);color:light-dark(#fff,#0b1220);font-weight:600}
 @media(max-width:600px){nav a{padding-inline:6px;font-size:14px}nav a:first-child{display:none}nav{margin-inline-start:-6px}}
+.bet{font-weight:600}.hero .kpis div{border-color:var(--on)}.hero .kpis dt,.hero .kpis small{color:var(--on)}.hero .kpis dd{font-size:46px}
+.rk{display:inline-block;min-width:36px;padding:1px 6px;border-radius:4px;font-size:13px;text-align:center;border:1.5px solid var(--line)}.soft-d{border-color:var(--win)}.hard-d{border-color:var(--loss)}
+.tight{gap:36px 32px}.tight th,.tight td{padding-inline:6px;font-size:14px}
+@media(max-width:600px){#pk1 .who,#pk3 .who,#gp .who{max-width:38vw}.seg{gap:5px}.seg button{padding-inline:10px;font-size:14px}}

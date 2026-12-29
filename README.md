@@ -12,6 +12,7 @@ Il faut Node.js 20 ou plus récent. Il n'y a rien à installer.
 |---|---|
 | `update.js` | télécharge les données ESPN |
 | `public/stats.js` | fait tous les calculs (moyennes, forme, classement) |
+| `public/model.js` | projections, probabilités des paris et bilan sur la saison |
 | `public/app.js` | affiche les pages |
 | `server.js` | sert le site |
 

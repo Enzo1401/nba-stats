@@ -22,11 +22,13 @@ export const line = r => {
 function derive(s) {
   s.pts = 2 * s.fgm + s.tpm + s.ftm;
   s.reb = s.oreb + s.dreb;
+  s.pra = s.pts + s.reb + s.ast;
+  s.dd = [s.pts, s.reb, s.ast, s.stl, s.blk].filter(x => x >= 10).length > 1 ? 1 : 0;
   // Game Score de John Hollinger : la production d'un match résumée en un nombre.
   s.gs = s.pts + .4 * s.fgm - .7 * s.fga - .4 * (s.fta - s.ftm) + .7 * s.oreb + .3 * s.dreb + s.stl + .7 * s.ast + .7 * s.blk - .4 * s.pf - s.to;
   return s;
 }
-const SUM = [...KEYS, 'pts', 'reb', 'gs'];
+const SUM = [...KEYS, 'pts', 'reb', 'gs', 'pra', 'dd'];
 const div = (a, b) => (b ? a / b : null);
 
 export function total(lines) {
@@ -45,12 +47,22 @@ export function average(lines) {
 const mean = (a, f) => (a.length ? a.reduce((s, x) => s + f(x), 0) / a.length : 0);
 const poss = t => t.fga - t.oreb + t.to + .44 * t.fta;
 
+// Face aux lignes du bookmaker : [réussis, matchs], égalités exclues.
+export function lines(games) {
+  const ats = [0, 0], over = [0, 0];
+  for (const x of games) {
+    const o = x.g?.odds;
+    if (o?.spread != null) { const d = x.diff + (x.home ? o.spread : -o.spread); if (d) { ats[1]++; ats[0] += d > 0; } }
+    if (o?.total) { const d = x.f + x.c - o.total; if (d) { over[1]++; over[0] += d > 0; } }
+  }
+  return { ats, over };
+}
 // Résumé d'une équipe sur une liste de matchs (saison entière ou n derniers).
 export function teamSpan(games) {
   const bx = games.filter(x => x.box), w = games.filter(x => x.win).length;
   const ps = bx.reduce((s, x) => s + (poss(x.box) + poss(x.obox)) / 2, 0);
   return {
-    ...average(bx.map(x => x.box)), w, l: games.length - w, pct: div(w, games.length),
+    ...average(bx.map(x => x.box)), ...lines(games), opp: average(bx.map(x => x.obox)), w, l: games.length - w, pct: div(w, games.length),
     pf: games.length ? mean(games, x => x.f) : null, pa: games.length ? mean(games, x => x.c) : null, diff: games.length ? mean(games, x => x.diff) : null,
     pace: div(ps, bx.length), ortg: div(100 * bx.reduce((s, x) => s + x.f, 0), ps), drtg: div(100 * bx.reduce((s, x) => s + x.c, 0), ps),
   };
@@ -89,6 +101,7 @@ export function build(db) {
     t.avg = average(bx.map(x => x.box));
     const s = teamSpan(t.games);
     t.pace = s.pace; t.ortg = s.ortg; t.drtg = s.drtg;
+    t.opp = s.opp; t.ats = s.ats; t.over = s.over; t.sum = t.pf + t.pa;
     t.net = s.pace ? s.ortg - s.drtg : null;
   }
   for (const t of list) {
@@ -127,7 +140,7 @@ export function leaders(pl, key, n = 5) {
 export const playerForm = p => (p.form >= 4 ? 'En feu' : p.form >= 1.5 ? 'En hausse' : p.form <= -4 ? 'En panne' : p.form <= -1.5 ? 'En baisse' : 'Stable');
 
 /* Régularité : combien de fois un joueur atteint un seuil, plutôt que sa moyenne. */
-export const valueOf = (l, k) => (k === 'pra' ? l.pts + l.reb + l.ast : l[k]);
+export const valueOf = (l, k) => l[k];
 export function hits(log, k, min) {
   const n = log.length, hit = log.filter(l => valueOf(l, k) >= min).length;
   return { n, hit, rate: div(hit, n) };

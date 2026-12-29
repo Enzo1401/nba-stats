@@ -1,4 +1,5 @@
-import { build, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
+import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
+import { trained, project, atLeast, picks, predictGame, marketHome, evening, LEVELS } from './model.js';
 
 const main = document.getElementById('main'), tip = document.getElementById('tip');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -6,6 +7,9 @@ const f1 = x => (x == null ? '–' : x.toFixed(1).replace('.', ',').replace('-',
 const sg = x => (x == null ? '–' : (x > 0 ? '+' : '') + f1(x));
 const int = x => (x > 0 ? '+' : '') + String(x).replace('-', '−');
 const pct = x => (x == null ? '–' : f1(x) + ' %');
+const pc = x => (x == null ? '–' : Math.round(100 * x) + ' %');
+const f2 = x => (x == null ? '–' : x.toFixed(2).replace('.', ','));
+const rate = ([w, n]) => (n ? `${w}/${n}` : '–');
 const day = (d, o = { day: 'numeric', month: 'short' }) => new Date(d).toLocaleDateString('fr-FR', o);
 const hour = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const key = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -24,15 +28,16 @@ const kpis = rows => `<dl class="kpis">${rows.map(([k, v, s]) => `<div><dt>${k}<
 main.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classList.add('ok'), true);
 main.addEventListener('error', e => e.target.tagName === 'IMG' && e.target.remove(), true);
 
-let db, L;
-const ui = { teamSort: ['form', -1], playerSort: ['pts', -1], q: '', team: '', pos: '', span: 'avg', min: 'regular', shown: 50, day: null, gspan: 'l5', rstat: 'pts', rmin: 20, rspan: 10, rteam: '', rday: '', rsort: ['rate', -1], pid: '', pstat: 'pts', pmin: 0 };
+let db, L, M;
+const ui = { teamSort: ['form', -1], playerSort: ['pts', -1], q: '', team: '', pos: '', span: 'avg', min: 'regular', shown: 50, day: null, gspan: 'l5', rstat: 'pts', rmin: 20, rspan: 10, rteam: '', rday: '', rsort: ['rate', -1], level: .8, pkstat: '', pkgame: '', pkmore: false, pid: '', pstat: 'pts', pmin: 0 };
 
 /* ---------- Composants ---------- */
 const court = `<svg class="court" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="key" x="-3" y="190" width="330" height="220"/><circle cx="327" cy="300" r="86"/><path d="M-3 60H160A270 270 0 0 1 160 540H-3M80 262V338M600 0V600"/><circle cx="104" cy="300" r="17"/><circle class="key" cx="600" cy="300" r="105"/><rect class="key" x="873" y="190" width="330" height="220"/><circle cx="873" cy="300" r="86"/><path d="M1203 60H1040A270 270 0 0 0 1040 540H1203M1120 262V338"/><circle cx="1096" cy="300" r="17"/></svg>`;
 
 function gameCard(g) {
   const row = (t, s, o) => `<div class="${g.done && s < o ? 'lose' : ''}">${logo(t)}<span>${TEAMS[t].name}</span>${g.state === 'pre' ? `<small class="rec">${L.teams[t].w}-${L.teams[t].l}</small>` : `<b>${s}</b>`}</div>`;
-  const st = g.state === 'pre' ? hour(g.date) : g.state === 'in' ? `<span class="live">En direct · ${esc(g.detail)}</span>` : g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé';
+  const mk = marketHome(g.odds);
+  const st = g.state === 'pre' ? hour(g.date) + (mk == null ? '' : ` · ${TEAMS[mk >= .5 ? g.h : g.a].name} favoris à ${pc(Math.max(mk, 1 - mk))}`) : g.state === 'in' ? `<span class="live">En direct · ${esc(g.detail)}</span>` : g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé';
   const body = `${row(g.a, g.as, g.hs)}${row(g.h, g.hs, g.as)}<span class="st">${st}${g.note ? ' · ' + esc(g.note) : ''}</span>`;
   return `<a class="game" href="#match-${esc(g.id)}">${body}</a>`;
 }
@@ -119,7 +124,7 @@ function home() {
   return `<div class="hero band">${court}<div class="split"><div><h1>${tname(b.id)}, équipe la plus en forme</h1>
     <p class="sub">${b.l10.replace('-', ' victoires et ')} défaite${b.last.length - b.l10w > 1 ? 's' : ''} sur ses ${b.last.length} derniers matchs, avec un écart moyen de ${sg(b.l10diff)} points.</p></div>
     <div><div class="heat">${hot.slice(0, 8).map(t => `<a href="#equipe-${t.id}">${logo(t.id)}<b>${TEAMS[t.id].name} · ${t.l10}</b><i style="width:${Math.max(0, 100 * t.form / max)}%"></i><span class="val">${sg(t.form)}</span></a>`).join('')}</div></div></div></div>
-  ${coming.length ? `<section class="band"><div class="head"><h2>Prochains matchs, ${day(coming[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#matchs">Calendrier</a></div><div class="games">${coming.map(gameCard).join('')}</div><p class="note" style="margin-top:14px">Ouvrez un match pour comparer les équipes et la forme de leurs joueurs.</p></section>` : ''}
+  ${coming.length ? `<section class="band"><div class="head"><h2>Prochains matchs, ${day(coming[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#paris">Paris probables de la soirée</a></div><div class="games">${coming.map(gameCard).join('')}</div><p class="note" style="margin-top:14px">Ouvrez un match pour comparer les équipes et la forme de leurs joueurs.</p></section>` : ''}
   <section class="band soft"><div class="head"><h2>${live.length ? 'En direct' : 'Derniers matchs, ' + day(recent[0]?.date ?? Date.now(), { weekday: 'long', day: 'numeric', month: 'long' })}</h2><a class="link" href="#matchs">Tous les matchs</a></div><div class="games">${recent.map(gameCard).join('')}</div></section>
   <section class="band"><div class="head"><h2>Les meilleurs de la saison</h2><a class="link" href="#joueurs">Tous les joueurs</a></div><div class="cols3">
     ${topList('Points', 'pts', f1)}${topList('Rebonds', 'reb', f1)}${topList('Passes décisives', 'ast', f1)}${topList('Interceptions', 'stl', f1)}${topList('Contres', 'blk', f1)}${topList('Adresse à trois points', 'tpp', pct)}</div></section>
@@ -157,7 +162,9 @@ function teams() {
   const cols = [{ k: 'name', h: 'Équipe', name: 1, get: t => tname(t.id), v: t => teamLink(t.id) },
     n('form', 'Forme', t => t.form, sg, 'Écart sur 10 matchs corrigé du niveau des adversaires'), { ...n('l10', '10 derniers', t => t.l10w), v: t => t.l10 }, { ...n('pct', 'Bilan', t => t.pct), v: t => `${t.w}-${t.l}` },
     n('streak', 'Série', t => t.streak, streak), n('pf', 'Pts', t => t.pf, f1, 'Points marqués par match'), n('pa', 'Pts enc.', t => t.pa, f1, 'Points encaissés par match'), n('ortg', 'Attaque', t => t.ortg, f1, 'Points marqués pour 100 possessions'), n('drtg', 'Défense', t => t.drtg, f1, 'Points encaissés pour 100 possessions'), n('net', 'Net', t => t.net, sg, 'Attaque moins défense'), n('pace', 'Rythme', t => t.pace, f1, 'Possessions par match'),
-    ...[['reb', 'Reb'], ['ast', 'Pas'], ['to', 'BP', 'Ballons perdus'], ['stl', 'Int'], ['blk', 'Ctr'], ['fgp', 'Tirs %'], ['tpp', '3 pts %'], ['ftp', 'LF %'], ['efg', 'eFG %', 'Adresse pondérée : un tir à trois points vaut 1,5 tir']].map(([k, h, t]) => n(k, h, x => x.avg[k], f1, t))];
+    n('sum', 'Total', t => t.sum, f1, 'Points des deux équipes par match'), { ...n('ats', 'Handicap', t => (t.ats[1] ? t.ats[0] / t.ats[1] : null), f1, 'Handicap du bookmaker couvert'), v: t => rate(t.ats) }, { ...n('over', 'Plus de', t => (t.over[1] ? t.over[0] / t.over[1] : null), f1, 'Total de points au-dessus de la ligne du bookmaker'), v: t => rate(t.over) },
+    ...[['reb', 'Reb'], ['ast', 'Pas'], ['to', 'BP', 'Ballons perdus'], ['stl', 'Int'], ['blk', 'Ctr'], ['fgp', 'Tirs %'], ['tpp', '3 pts %'], ['ftp', 'LF %'], ['efg', 'eFG %', 'Adresse pondérée : un tir à trois points vaut 1,5 tir']].map(([k, h, t]) => n(k, h, x => x.avg[k], f1, t)),
+    ...[['reb', 'Reb enc.', 'Rebonds concédés'], ['ast', 'Pas enc.', 'Passes décisives concédées'], ['tpm', '3 pts enc.', 'Tirs à trois points concédés']].map(([k, h, t]) => n('o' + k, h, x => x.opp[k], f1, t))];
   return [`<section class="band"><div class="head"><h1>Équipes</h1><p class="note">Touchez une colonne pour trier. Attaque, défense et rythme sont estimés à partir des feuilles de match.</p></div>${table('tt', cols, sorted(L.list, cols, ui.teamSort), ui.teamSort)}</section>`, () => onSort('tt', 'teamSort', cols, render)];
 }
 
@@ -165,7 +172,8 @@ const PCOLS = (span = ui.span) => {
   const n = (k, h, t = '', fmt = f1) => ({ k, h, t, get: p => p[span][k], v: p => fmt(p[span][k]) });
   return [{ k: 'name', h: 'Joueur', name: 1, get: p => p.name, v: p => playerLink(p) }, span === 'l1'
     ? { k: 'gp', h: 'Match', t: 'Dernier match joué', get: p => Date.parse(p.log.at(-1).g.date), v: p => { const x = p.log.at(-1); return `<a class="link" href="#match-${esc(x.g.id)}">${day(x.g.date)}, ${x.opp}</a>`; } }
-    : n('gp', 'MJ', 'Matchs joués', x => x), n('min', 'Min'), n('pts', 'Pts'), n('reb', 'Reb'), n('ast', 'Pas'), n('stl', 'Int'), n('blk', 'Ctr'), n('to', 'BP', 'Ballons perdus'), n('tpm', '3 pts', 'Tirs à trois points réussis'),
+    : n('gp', 'MJ', 'Matchs joués', x => x), n('min', 'Min'), n('pts', 'Pts'), n('reb', 'Reb'), n('ast', 'Pas'), n('pra', 'P+R+P', 'Points + rebonds + passes'), n('stl', 'Int'), n('blk', 'Ctr'), n('to', 'BP', 'Ballons perdus'), n('tpm', '3 pts', 'Tirs à trois points réussis'),
+    n('fga', 'Tirs', 'Tirs tentés'), n('tpa', '3 pts tent.', 'Tirs à trois points tentés'), n('fta', 'LF', 'Lancers francs tentés'), n('dd', 'Dbl-dbl', 'Part des matchs avec un double-double', x => pc(x)),
     n('fgp', 'Tirs %'), n('tpp', '3 pts %'), n('ftp', 'LF %'), n('ts', 'TS %', 'Adresse globale, lancers francs compris'), n('pm', '+/−', 'Écart de points quand le joueur est sur le terrain', sg), n('gs', 'Éval.', 'Game Score de John Hollinger'), { k: 'form', h: 'Forme', t: 'Évaluation sur 5 matchs moins moyenne de la saison', get: p => p.form, v: p => (p.regular ? `${sg(p.form)} ${formTag(p)}` : sg(p.form)) }];
 };
 function playerRows() {
@@ -220,6 +228,7 @@ function player(id) {
   return [`<div class="hero band">${court}<div class="id">${face(p, 'big')}<div><h1>${esc(p.name)}</h1><p class="sub"><a href="#equipe-${p.team}" style="text-decoration:underline">${tname(p.team)}</a> · ${{ G: 'Arrière', PG: 'Meneur', SG: 'Arrière', F: 'Ailier', SF: 'Ailier', PF: 'Ailier fort', C: 'Pivot' }[p.pos] ?? esc(p.pos)}${p.missed ? ` · absent depuis ${plural(p.missed, 'match')}` : ''}</p></div></div></div>
     <section class="band">${kpis([['Forme', p.regular ? playerForm(p) : 'n. c.', p.regular ? `${sg(p.form)} d’évaluation` : 'Temps de jeu insuffisant'], ['Points', f1(p.avg.pts), sub('pts')], ['Rebonds', f1(p.avg.reb), sub('reb')], ['Passes', f1(p.avg.ast), sub('ast')], ['Tirs', pct(p.avg.fgp), pct(p.l5.fgp) + ' sur 5 matchs'], ['À trois points', pct(p.avg.tpp), pct(p.l5.tpp) + ' sur 5 matchs'], ['Lancers francs', pct(p.avg.ftp), `${p.avg.tot.ftm}/${p.avg.tot.fta}`], ['Minutes', f1(p.avg.min), plural(p.avg.gp, 'match')]])}</section>
     <section class="band soft"><h2 style="margin-bottom:16px">Régularité</h2><div class="filters"><label>Statistique<select id="pstat">${statOptions('pts')}</select></label><label>Seuil, au moins<input type="number" id="pmin" inputmode="numeric" min="1" max="150"></label></div><div id="pk"></div><div id="pc" style="margin-top:24px;min-height:240px"></div><div class="key2" style="margin-top:10px"><span><i style="background:var(--win)"></i>Seuil atteint</span><span><i style="background:var(--loss)"></i>Seuil manqué</span><span>– – Seuil</span></div></section>
+    ${splits(p)}
     <section class="band"><h2 style="margin-bottom:8px">Tous ses matchs</h2>${table('lg', cols, [...p.log].reverse())}</section>`,
   () => playerReg(p)];
 }
@@ -229,6 +238,96 @@ function previous(id, g) {
   const past = L.teams[id].games.filter(x => x.g.date < g.date).slice(-5).reverse();
   return past.length ? `<h3 class="prevh">Matchs précédents</h3><div class="prev">${past.map(x => `<a href="#match-${esc(x.g.id)}"><b><span class="${x.win ? 'v' : 'd'}">${x.win ? 'V' : 'D'}</span> ${x.f}-${x.c}</b>${x.home ? 'contre les' : 'chez les'} ${TEAMS[x.opp].name}<small>${day(x.g.date)}</small></a>`).join('')}</div>` : '';
 }
+/* ---------- Paris et projections ---------- */
+const UNIT = { pts: 'points', reb: 'rebonds', ast: 'passes', tpm: 'à 3 pts', pra: 'pts+reb+pas' };
+const minOdds = p => (p > 0 ? Math.ceil(100 / p) / 100 : null);
+const upcoming = () => db.games.filter(g => g.state === 'pre' && g.counts && new Date(g.date) > Date.now() - 36e5);
+const nextOf = id => { const g = db.games.find(x => x.state === 'pre' && (x.h === id || x.a === id) && new Date(x.date) > Date.now() - 36e5); return g && { g, opp: g.h === id ? g.a : g.h }; };
+// Disponible : aucune blessure signalée et pas absent sans explication.
+const free = (p, max = 3) => !db.injuries?.[p.id] && p.missed < max;
+const chance = (id, opp, k, t) => { const q = project(M, id, opp, k); return q && atLeast(q, t); };
+const idsOf = g => L.pl.filter(p => (p.team === g.h || p.team === g.a) && free(p)).map(p => ({ id: p.id, team: p.team }));
+const facing = f => (f > 1.04 ? '<span class="tag up">Favorable</span>' : f < .96 ? '<span class="tag down">Difficile</span>' : '<span class="tag">Neutre</span>');
+const levelSeg = () => `<div class="seg" role="group" aria-label="Niveau de risque">${LEVELS.map(([l, t]) => `<button type="button" id="lv-${100 * t}" data-level="${t}" aria-pressed="${ui.level === t}">${l} ${pc(t)}</button>`).join('')}</div>`;
+const onLevel = redraw => main.querySelectorAll('[data-level]').forEach(b => { b.onclick = () => { ui.level = Number(b.dataset.level); ui.pkmore = false; redraw(); document.getElementById(b.id).focus({ preventScroll: true }); }; });
+const betName = x => `<b class="bet">${x.t}+ ${UNIT[x.k]}</b>`;
+
+function pickTable(id, list, withGame) {
+  return table(id, [{ h: 'Joueur', name: 1, v: x => playerLink(L.players[x.id]) }, { h: 'Pari', v: betName }, { h: 'Estimation', v: x => `<b class="rate">${pc(x.p)}</b>` },
+    { h: 'Cote minimale', t: 'En dessous, le pari est perdant en moyenne même si l’estimation est juste', v: x => f2(minOdds(x.p)) }, { h: '10 derniers', v: x => `${Math.round(10 * x.r10)}/10` }, { h: 'Saison', v: x => pc(x.rs) }, { h: 'Attendu', t: 'Moyenne attendue pour ce match', v: x => f1(x.mean) }, { h: 'Défense adverse', v: x => facing(x.f) },
+    ...(withGame ? [{ h: 'Match', v: x => `<a class="link" href="#match-${esc(x.g.id)}">${x.g.a} à ${x.g.h}, ${hour(x.g.date)}</a>` }] : [])], list);
+}
+const outs = id => Object.values(db.injuries ?? {}).filter(i => i.team === id && i.out).length;
+const alerts = (g, q) => [[g.a, q.ba], [g.h, q.bh]].map(([id, tired]) => [tired && 'joue deux soirs de suite', outs(id) && plural(outs(id), 'forfait')].filter(Boolean).map((x, i) => (i ? x : `${TEAMS[id].name} : ${x}`)).join(', ')).filter(Boolean).join('<br>');
+
+function bets() {
+  const up = upcoming(), gs = up.filter(g => evening(g.date) === evening(up[0].date)), tr = db.track, lv = tr?.levels[ui.level];
+  if (!gs.length) return '<p class="wait">Aucun match de saison régulière à venir pour le moment.</p>';
+  if (!gs.some(g => g.id === ui.pkgame)) ui.pkgame = '';
+  const list = gs.filter(g => !ui.pkgame || g.id === ui.pkgame).flatMap(g => picks(M, g, idsOf(g), ui.level, ui.pkstat ? [ui.pkstat] : undefined)).sort((a, b) => b.score - a.score);
+  const show = ui.pkmore ? 50 : 10, last = tr?.last[ui.level], won = last?.list.filter(x => x.ok).length;
+  const ok = l => (l?.n ? pc(l.hit / l.n) : '–');
+  const mcols = [{ h: 'Match', name: 1, v: g => `<a class="who" href="#match-${esc(g.id)}"><span><b>${TEAMS[g.a].name} à ${TEAMS[g.h].name}</b><small>${hour(g.date)}</small></span></a>` },
+    { h: 'Favori du marché', v: g => { const m = marketHome(g.odds); return m == null ? 'Pas encore de cote' : `<b>${TEAMS[m >= .5 ? g.h : g.a].name}</b> ${pc(Math.max(m, 1 - m))}`; } },
+    { h: 'Cotes ext. / dom.', v: g => `${f2(g.odds?.a)} / ${f2(g.odds?.h)}` }, { h: 'Handicap dom.', v: g => (g.odds?.spread == null ? '–' : sg(g.odds.spread)) }, { h: 'Ligne de points', v: g => f1(g.odds?.total) },
+    { h: 'Notre projection', t: 'Score attendu par notre modèle, extérieur puis domicile', v: g => { const q = predictGame(M, g); return `${Math.round(q.away)}-${Math.round(q.home)}`; } }, { h: 'Notre favori', v: g => { const h = predictGame(M, g).pHome; return `${TEAMS[h >= .5 ? g.h : g.a].name} ${pc(Math.max(h, 1 - h))}`; } }, { h: 'À surveiller', v: g => alerts(g, predictGame(M, g)) || '–' }];
+  return [`<div class="hero band">${court}<div class="split"><div><h1>Paris probables, ${day(gs[0].date, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="sub">Les paris les mieux soutenus par les statistiques, sur ${plural(gs.length, 'match')}.</p></div>
+      ${tr ? `<div>${kpis(LEVELS.map(([l, t]) => [l, ok(tr.levels[t]), `réussis sur ${tr.levels[t].n} choix`]))}<p style="margin-top:14px;font-weight:500">Bilan des 10 premiers choix de chaque soir, saison rejouée sans connaître les résultats.</p></div>` : ''}</div></div>
+    <section class="band"><div class="head"><h2>Joueurs</h2>${levelSeg()}</div>
+      <div class="filters"><label>Statistique<select id="pkstat">${options([['', 'La plus sûre pour chacun'], ...Object.entries(RSTATS).map(([k, [l]]) => [k, l])], ui.pkstat)}</select></label><label>Match<select id="pkgame">${options([['', 'Toute la soirée'], ...gs.map(g => [g.id, `${TEAMS[g.a].name} à ${TEAMS[g.h].name}`])], ui.pkgame)}</select></label></div>
+      ${list.length ? pickTable('pk1', list.slice(0, show), true) : '<p class="wait">Aucun joueur n’atteint ce niveau avec ces filtres. Essayez un niveau plus audacieux.</p>'}
+      <div class="head" style="margin-top:16px"><p class="note">« 5+ rebonds » : au moins 5 rebonds. Un choix par joueur. L’estimation tient compte de sa forme, de sa régularité et de ce que l’adversaire concède à son poste. Les joueurs blessés ou incertains sont écartés. Ne prenez un pari que si votre bookmaker offre plus que la cote minimale.</p>${list.length > 10 && !ui.pkmore ? '<button class="btn" id="pkmore">Afficher plus de choix</button>' : ''}</div></section>
+    <section class="band soft"><h2 style="margin-bottom:12px">Matchs</h2>${table('pk2', mcols, gs)}
+      <p class="note" style="margin-top:14px">${tr?.games ? `Pour le vainqueur, fiez-vous au marché : cette saison, son favori a gagné ${pc(tr.market / tr.games)} du temps, contre ${pc(tr.model / tr.games)} pour le nôtre. ` : ''}Notre projection ignore les blessures ; les cotes en tiennent compte. Cotes ${esc(gs.find(g => g.odds?.by)?.odds.by ?? 'du bookmaker')}, elles varient d’un site à l’autre.</p></section>
+    ${last?.list.length ? `<section class="band"><h2>Dernière soirée : ${won} réussis sur ${last.list.length}</h2><p class="note" style="margin:8px 0 12px">Les 10 choix de ce niveau, le ${day(last.night + 'T12:00', { day: 'numeric', month: 'long' })}. Les ratés restent affichés.</p>${table('pk3', [{ h: 'Joueur', name: 1, v: x => (L.players[x.id] ? playerLink(L.players[x.id]) : '?') }, { h: 'Pari', v: betName }, { h: 'Estimation', v: x => pc(x.p) }, { h: 'Réalisé', v: x => `<a class="link" href="#match-${esc(x.g)}">${x.value}</a>` }, { h: 'Résultat', v: x => (x.ok ? '<span class="tag up">Réussi</span>' : '<span class="tag down">Raté</span>') }], last.list)}</section>` : ''}
+    <section class="band soft"><div class="cols2"><div><h2>Avant de miser</h2><p style="margin-top:12px">Un pari probable n’est pas un pari rentable. Une cote de 1,10 sur un choix réussi 87 % du temps fait perdre de l’argent : il faut au moins 1,15.</p><p style="margin-top:12px">Combiner fait vite chuter les chances : trois choix à 85 % ne passent ensemble que 61 % du temps.</p></div>
+      <div><h2>Limites</h2><p style="margin-top:12px">Le modèle ne connaît ni les rotations annoncées à la dernière minute, ni les consignes du coach, ni l’effet du forfait d’un coéquipier. Vérifiez les compositions juste avant le match.</p><p style="margin-top:12px">Les jeux d’argent sont interdits aux moins de 18 ans et peuvent rendre dépendant. Aide gratuite et anonyme : Joueurs Info Service, 09 74 75 13 13.</p></div></div></section>`, () => {
+    onLevel(render);
+    for (const id of ['pkstat', 'pkgame']) document.getElementById(id).onchange = e => { ui[id] = e.target.value; ui.pkmore = false; render(); document.getElementById(id).focus({ preventScroll: true }); };
+    document.getElementById('pkmore')?.addEventListener('click', () => { ui.pkmore = true; render(); });
+  }];
+}
+
+/* Compléments de l'avant-match */
+function context(g) {
+  const q = predictGame(M, g), m = marketHome(g.odds), o = g.odds;
+  const rest = id => { const l = L.teams[id].games.at(-1); if (!l) return '–'; const d = Math.round((Date.parse(evening(g.date)) - Date.parse(evening(l.g.date))) / 864e5) - 1; return d <= 0 ? 'Aucun' : plural(d, 'jour'); };
+  return `<section class="band">${kpis([
+    ...(m == null ? [] : [['Favori du marché', pc(Math.max(m, 1 - m)), `${TEAMS[m >= .5 ? g.h : g.a].name}, cote ${f2(m >= .5 ? o.h : o.a)}`]]),
+    ...(o?.total ? [['Ligne de points', f1(o.total), `handicap ${TEAMS[g.h].name} ${o.spread == null ? '–' : sg(o.spread)}`]] : []),
+    ['Notre projection', `${Math.round(q.away)}-${Math.round(q.home)}`, `total ${Math.round(q.total)}, sans compter les blessures`],
+    [`${TEAMS[g.a].name} à l’extérieur`, L.teams[g.a].away, `repos : ${rest(g.a).toLowerCase()}`], [`${TEAMS[g.h].name} à domicile`, L.teams[g.h].home, `repos : ${rest(g.h).toLowerCase()}`]])}</section>`;
+}
+function gamePicks(g) {
+  const list = picks(M, g, idsOf(g), ui.level).slice(0, 8);
+  return `<section class="band" style="padding-top:0"><div class="head"><h2>Paris probables du match</h2>${levelSeg()}</div>${list.length ? pickTable('gp', list) : '<p class="note">Aucun joueur disponible n’atteint ce niveau.</p>'}<p class="note" style="margin-top:12px"><a class="link" href="#paris">Voir toute la soirée et le bilan de ces choix</a></p></section>`;
+}
+function projections(g) {
+  const side = (id, opp) => {
+    const ps = L.pl.filter(p => p.team === id && !db.injuries?.[p.id]?.out && p.missed < 10).map(p => ({ p, q: Object.fromEntries(['pts', 'reb', 'ast', 'tpm', 'pra'].map(k => [k, project(M, p.id, opp, k)])), vs: average(p.log.filter(l => l.opp === opp)) })).filter(x => x.q.pts).sort((a, b) => b.q.pts.min - a.q.pts.min).slice(0, 9);
+    const c = (k, h) => ({ h, v: x => f1(x.q[k].mean) });
+    return `<div>${table('j' + id, [{ h: TEAMS[id].name, name: 1, v: x => playerLink(x.p, status(x.p.id, id) || esc(x.p.pos)) }, { h: 'Min', v: x => f1(x.q.pts.min) }, c('pts', 'Pts'), c('reb', 'Reb'), c('ast', 'Pas'), c('tpm', '3 pts'), c('pra', 'P+R+P'), { h: `Pts vs ${opp}`, t: 'Points par match contre cette équipe cette saison', v: x => (x.vs.gp ? `${f1(x.vs.pts)} (${x.vs.gp})` : '–') }], ps)}</div>`;
+  };
+  return `<section class="band soft"><h2>Projection des joueurs</h2><p class="note" style="margin:8px 0 14px">Ce que le modèle attend de chacun pour ce match. La dernière colonne donne ses points contre cet adversaire, avec le nombre de matchs.</p><div class="cols2 tight">${side(g.a, g.h)}${side(g.h, g.a)}</div></section>`;
+}
+function defence(g) {
+  const POS = { G: 'Arrières', F: 'Ailiers', C: 'Pivots' };
+  const val = (id, p, k) => { const a = M.teams[id].allow[p]; return a ? a[k] / a.n : null; };
+  const side = id => `<div>${table('d' + id, [{ h: `Les ${TEAMS[id].name} concèdent aux`, name: 1, v: p => `<b>${POS[p]}</b>` }, ...[['pts', 'Pts'], ['reb', 'Reb'], ['ast', 'Pas'], ['tpm', '3 pts']].map(([k, h]) => ({ h, v: p => {
+    const v = val(id, p, k), r = 1 + L.list.filter(t => val(t.id, p, k) < v).length;
+    return v == null ? '–' : `${f1(v)} <span class="rk ${r >= 21 ? 'soft-d' : r <= 10 ? 'hard-d' : ''}">${r}${r === 1 ? 're' : 'e'}</span>`;
+  } }))], ['G', 'F', 'C'])}</div>`;
+  return `<section class="band" style="padding-bottom:0"><h2>Défense selon le poste adverse</h2><p class="note" style="margin:8px 0 14px">Total concédé par match à tous les joueurs du poste, et rang dans la ligue. La 1re défense concède le moins, la 30e le plus. En bleu, les 10 plus perméables ; en orange, les 10 plus solides.</p><div class="cols2">${side(g.a)}${side(g.h)}</div></section>`;
+}
+// Fiche joueur : moyennes selon les circonstances.
+function splits(p) {
+  const prev = new Map(L.teams[p.team].games.map((x, i, a) => [x.g.id, i && Date.parse(x.g.date) - Date.parse(a[i - 1].g.date) < 1.4 * 864e5]));
+  const nx = nextOf(p.team);
+  const rows = [['Saison', p.log], ['À domicile', p.log.filter(l => l.home)], ['À l’extérieur', p.log.filter(l => !l.home)], ['En victoire', p.log.filter(l => l.win)], ['En défaite', p.log.filter(l => !l.win)], ['Deuxième match en deux soirs', p.log.filter(l => prev.get(l.g.id))], ...(nx ? [[`Contre les ${TEAMS[nx.opp].name}, prochain adversaire`, p.log.filter(l => l.opp === nx.opp)]] : [])].map(([h, l]) => ({ h, s: average(l) }));
+  const c = (k, h) => ({ h, v: r => f1(r.s[k]) });
+  return `<section class="band" style="padding-bottom:0"><h2 style="margin-bottom:8px">Selon les circonstances</h2>${table('sp', [{ h: 'Situation', name: 1, v: r => `<b>${r.h}</b>` }, { h: 'MJ', v: r => r.s.gp }, c('min', 'Min'), c('pts', 'Pts'), c('reb', 'Reb'), c('ast', 'Pas'), c('pra', 'P+R+P'), c('tpm', '3 pts'), c('fgp', 'Tirs %')], rows)}</section>`;
+}
+
 /* ---------- Régularité ---------- */
 const RSTATS = { pts: ['Points', 20], reb: ['Rebonds', 8], ast: ['Passes décisives', 6], tpm: ['Tirs à trois points réussis', 3], pra: ['Points + rebonds + passes', 30] };
 const options = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
@@ -242,11 +341,12 @@ function regRows() {
   const first = Object.values(next).map(x => x.g.date).sort()[0];
   const rows = L.pl.filter(p => p.regular && p.log.length >= 5 && (!ui.rteam || p.team === ui.rteam) && (!ui.rday || (next[p.team] && key(next[p.team].g.date) === key(first)))).map(p => {
     const log = p.log.slice(-ui.rspan), vals = log.map(l => valueOf(l, ui.rstat));
-    return { p, log, ...hits(log, ui.rstat, ui.rmin), avg: vals.reduce((a, b) => a + b, 0) / vals.length, lo: Math.min(...vals), hi: Math.max(...vals), next: next[p.team] };
+    return { p, log, ...hits(log, ui.rstat, ui.rmin), avg: vals.reduce((a, b) => a + b, 0) / vals.length, lo: Math.min(...vals), hi: Math.max(...vals), next: next[p.team], est: next[p.team] && free(p, 99) ? chance(p.id, next[p.team].opp, ui.rstat, ui.rmin) : null };
   }).filter(r => r.hit);
   const cols = [{ k: 'name', h: 'Joueur', name: 1, get: r => r.p.name, v: r => playerLink(r.p, `${r.p.team} · ${status(r.p.id, r.p.team) || esc(r.p.pos)}`) },
     { k: 'rate', h: 'Réussite', get: r => r.rate + r.avg / 1e4, v: r => `<b class="rate">${r.hit}/${r.n}</b> <span class="pc">${Math.round(100 * r.rate)} %</span>` },
     { k: 'avg', h: 'Moyenne', get: r => r.avg, v: r => f1(r.avg) }, { k: 'lo', h: 'Min.', t: 'Plus petit total sur la période', get: r => r.lo, v: r => r.lo }, { k: 'hi', h: 'Max.', t: 'Plus grand total sur la période', get: r => r.hi, v: r => r.hi },
+    { k: 'est', h: 'Estimation', t: 'Probabilité estimée d’atteindre le seuil au prochain match', get: r => r.est, v: r => pc(r.est) },
     { h: '10 derniers, du plus ancien au plus récent', v: r => strip(r.log.slice(-10), ui.rstat, ui.rmin) },
     { h: 'Prochain match', v: r => (r.next ? `<a class="link" href="#match-${esc(r.next.g.id)}">${day(r.next.g.date)}, ${r.next.home ? 'contre' : 'à'} ${r.next.opp}</a>` : '–') }];
   const all = sorted(rows, cols, ui.rsort), box = document.getElementById('rrows');
@@ -274,8 +374,8 @@ function playerReg(p) {
   if (ui.pid !== p.id) Object.assign(ui, { pid: p.id, pstat: 'pts', pmin: start('pts') });
   const $ = id => document.getElementById(id);
   const draw = () => {
-    const k = ui.pstat, m = ui.pmin, r = (l, log) => { const h = hits(log, k, m); return [l, h.n ? `${h.hit}/${h.n}` : '–', h.n ? `${Math.round(100 * h.rate)} % des matchs` : 'Aucun match']; };
-    $('pk').innerHTML = kpis([r('5 derniers', p.log.slice(-5)), r('10 derniers', p.log.slice(-10)), r('Saison', p.log), r('À domicile', p.log.filter(l => l.home)), r('À l’extérieur', p.log.filter(l => !l.home))]);
+    const k = ui.pstat, m = ui.pmin, nx = nextOf(p.team), est = nx && !db.injuries?.[p.id]?.out ? chance(p.id, nx.opp, k, m) : null, r = (l, log) => { const h = hits(log, k, m); return [l, h.n ? `${h.hit}/${h.n}` : '–', h.n ? `${Math.round(100 * h.rate)} % des matchs` : 'Aucun match']; };
+    $('pk').innerHTML = kpis([r('5 derniers', p.log.slice(-5)), r('10 derniers', p.log.slice(-10)), r('Saison', p.log), r('À domicile', p.log.filter(l => l.home)), r('À l’extérieur', p.log.filter(l => !l.home)), ...(nx && est != null ? [['Prochain match', pc(est), `estimés ${nx.g.h === p.team ? 'contre les' : 'chez les'} ${TEAMS[nx.opp].name}, cote minimale ${f2(minOdds(est))}${status(p.id, p.team) ? '. Joueur incertain' : ''}`]] : [])]);
     $('pc').innerHTML = '<svg class="chart"></svg>';
     chart($('pc').firstChild, p.log.map(x => ({ v: valueOf(x, k), win: valueOf(x, k) >= m, date: x.g.date, id: x.g.id, tip: `${day(x.g.date)} · ${x.home ? 'contre les' : 'chez les'} ${TEAMS[x.opp].name} : ${x.pts} pts, ${x.reb} reb, ${x.ast} pas, ${x.tpm} à trois points` })), m, `${RSTATS[k][0]} à chaque match`);
   };
@@ -305,7 +405,7 @@ function preview(g) {
   const N = { l1: 1, l5: 5, l10: 10, avg: Infinity }[ui.gspan];
   const sides = [g.a, g.h].map(id => ({ t: L.teams[id], s: teamSpan(L.teams[id].games.slice(-N)) })), [A, H] = sides;
   // [libellé, valeur, format, +1 si plus haut est mieux, -1 si plus bas, 0 si neutre]
-  const rows = [['Bilan', s => s.pct, s => `${s.w}-${s.l}`, 1], ['Points marqués', s => s.pf, f1, 1], ['Points encaissés', s => s.pa, f1, -1], ['Écart moyen', s => s.diff, sg, 1], ['Attaque pour 100 possessions', s => s.ortg, f1, 1], ['Défense pour 100 possessions', s => s.drtg, f1, -1], ['Rythme', s => s.pace, f1, 0],
+  const rows = [['Bilan', s => s.pct, s => `${s.w}-${s.l}`, 1], ['Points marqués', s => s.pf, f1, 1], ['Points encaissés', s => s.pa, f1, -1], ['Écart moyen', s => s.diff, sg, 1], ['Attaque pour 100 possessions', s => s.ortg, f1, 1], ['Défense pour 100 possessions', s => s.drtg, f1, -1], ['Rythme', s => s.pace, f1, 0], ['Total de points par match', s => s.pf + s.pa, f1, 0], ['Handicap couvert', s => (s.ats[1] ? s.ats[0] / s.ats[1] : null), s => rate(s.ats), 1], ['Total au-dessus de la ligne', s => (s.over[1] ? s.over[0] / s.over[1] : null), s => rate(s.over), 0],
     ['Rebonds', s => s.reb, f1, 1], ['Passes décisives', s => s.ast, f1, 1], ['Ballons perdus', s => s.to, f1, -1], ['Adresse aux tirs', s => s.fgp, pct, 1], ['Adresse à trois points', s => s.tpp, pct, 1]];
   const duel = rows.map(([h, get, fmt, dir]) => {
     const a = get(A.s), b = get(H.s), txt = (s, v) => (fmt === f1 || fmt === sg || fmt === pct ? fmt(v) : fmt(s));
@@ -313,7 +413,7 @@ function preview(g) {
     return `<tr><td class="${win > 0 ? 'best' : ''}">${txt(A.s, a)}</td><th scope="row">${h}</th><td class="${win < 0 ? 'best' : ''}">${txt(H.s, b)}</td></tr>`;
   }).join('');
   const h2h = A.t.games.filter(x => x.opp === g.h);
-  const cols = PCOLS(ui.gspan).filter(c => c.k !== 'ts' && c.k !== 'gs');
+  const cols = PCOLS(ui.gspan).filter(c => !['ts', 'gs', 'fga', 'tpa', 'fta', 'dd', 'pra'].includes(c.k));
   cols[0].v = p => playerLink(p, status(p.id, p.team) || (p.missed ? `${esc(p.pos)} · absent depuis ${plural(p.missed, 'match')}` : esc(p.pos)));
   const block = ({ t }) => {
     const ps = L.pl.filter(p => p.team === t.id && !(db.injuries?.[p.id] && db.injuries[p.id].team !== t.id)).sort((a, b) => b[ui.gspan].min - a[ui.gspan].min);
@@ -322,11 +422,14 @@ function preview(g) {
   };
   const label = { l1: 'Dernier match', l5: '5 derniers matchs', l10: '10 derniers matchs', avg: 'Saison' };
   return [`<div class="hero band">${court}<h1>${TEAMS[g.a].name} chez les ${TEAMS[g.h].name}</h1><p class="sub">${g.state === 'in' ? `En direct, ${g.as}-${g.hs} · ${esc(g.detail)}` : g.done ? `Terminé, ${g.as}-${g.hs}. La feuille de match arrive.` : `${day(g.date, { weekday: 'long', day: 'numeric', month: 'long' })} à ${hour(g.date)}, heure locale.`}${g.note ? ' ' + esc(g.note) + '.' : ''}</p></div>
+    ${context(g)}${gamePicks(g)}
     <section class="band soft"><div class="head"><h2>Face à face</h2><div class="seg" role="group" aria-label="Période">${Object.entries(label).map(([k, l]) => `<button type="button" id="sp-${k}" data-span="${k}" aria-pressed="${ui.gspan === k}">${l}</button>`).join('')}</div></div>
       <table class="duel"><thead><tr><td>${logo(g.a)} ${TEAMS[g.a].name}</td><th></th><td>${logo(g.h)} ${TEAMS[g.h].name}</td></tr></thead><tbody>${duel}</tbody></table>
       <p class="note" style="margin-top:14px">Le meilleur chiffre est encadré. ${h2h.length ? `Déjà joué cette saison : ${h2h.map(x => `<a class="link" href="#match-${esc(x.g.id)}">${TEAMS[x.win ? g.a : g.h].name} ${Math.max(x.f, x.c)}-${Math.min(x.f, x.c)}, le ${day(x.g.date)}</a>`).join(' ; ')}` : 'Première rencontre de la saison entre ces deux équipes.'}</p></section>
     <section class="band" style="padding-bottom:0"><h2>Valeurs régulières</h2><p class="note" style="margin:8px 0 14px">Total atteint ou dépassé dans au moins 80 % des 10 derniers matchs du joueur. Joueurs les plus utilisés, forfaits exclus.</p><div class="cols2">${safe(g.a)}${safe(g.h)}</div></section>
+    ${projections(g)}${defence(g)}
     ${block(A)}${block(H)}<div class="band"><p class="note">Moyennes par match sur la période choisie, calculées sur les matchs réellement joués par chaque joueur. Les joueurs forfaits sont grisés. Int : interceptions. Ctr : contres. BP : ballons perdus. LF : lancers francs. Les blessures viennent d’ESPN et peuvent changer jusqu’au coup d’envoi.</p></div>`, () => {
+    onLevel(render);
     main.querySelectorAll('[data-span]').forEach(b => { b.onclick = () => { ui.gspan = b.dataset.span; render(); document.getElementById(b.id).focus({ preventScroll: true }); }; });
   }];
 }
@@ -348,7 +451,7 @@ function game(id) {
 const missing = () => '<p class="wait">Cette page n’existe pas ou plus. <a class="link" href="#accueil">Retour à l’accueil</a></p>';
 
 /* ---------- Navigation et données ---------- */
-const PAGES = { accueil: [home], matchs: [games], classement: [standings], equipes: [teams], joueurs: [players], regularite: [regularity], equipe: [team, 'equipes'], joueur: [player, 'joueurs'], match: [game, 'matchs'] };
+const PAGES = { accueil: [home], matchs: [games], classement: [standings], equipes: [teams], joueurs: [players], regularite: [regularity], paris: [bets], equipe: [team, 'equipes'], joueur: [player, 'joueurs'], match: [game, 'matchs'] };
 function render() {
   const h = location.hash.slice(1) || 'accueil', cut = h.indexOf('-');
   const name = cut < 0 ? h : h.slice(0, cut), arg = cut < 0 ? '' : h.slice(cut + 1);
@@ -358,13 +461,15 @@ function render() {
   main.innerHTML = html;
   after?.();
   document.querySelectorAll('nav a').forEach(a => (a.hash === '#' + tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const nav = document.querySelector('nav'), on = nav.querySelector('[aria-current]');
+  if (on) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - 40;
 }
 async function load() {
   const r = await fetch('data/season.json', { cache: 'no-cache' });
   if (!r.ok) throw new Error(r.status);
   const next = await r.json();
   if (next.updated === db?.updated) return false;
-  db = next; L = build(db);
+  db = next; L = build(db); M = trained(db);
   document.getElementById('foot').textContent = `Saison ${db.season - 1}-${db.season}, saison régulière. Données ESPN mises à jour le ${day(db.updated, { day: 'numeric', month: 'long' })} à ${hour(db.updated)}. Site indépendant, sans lien avec la NBA.`;
   return true;
 }

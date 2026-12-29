@@ -3,6 +3,7 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { TEAMS } from './public/stats.js';
+import { backtest } from './public/model.js';
 
 const API = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 const FILE = new URL('./public/data/season.json', import.meta.url);
@@ -23,6 +24,19 @@ async function get(path) {
 export const currentSeason = (d = new Date()) => d.getUTCFullYear() + (d.getUTCMonth() >= 9 ? 1 : 0);
 const ymd = d => d.toISOString().slice(0, 10).replaceAll('-', '');
 
+// Cote américaine (« -230 », « +180 », « EVEN ») en cote décimale européenne.
+export function decimal(us) {
+  const n = /^even$/i.test(us) ? 100 : Number(us);
+  return Number.isFinite(n) && Math.abs(n) >= 100 ? Math.round(100 * (n > 0 ? 1 + n / 100 : 1 + 100 / -n)) / 100 : null;
+}
+// { by, spread (handicap de l'équipe à domicile), total, h, a } ; null si le marché n'est pas ouvert.
+export function parseOdds(list) {
+  const o = list?.find(x => x?.moneyline || x?.overUnder);
+  if (!o) return null;
+  const ml = side => decimal(o.moneyline?.[side]?.close?.odds ?? o.moneyline?.[side]?.open?.odds);
+  return { by: o.provider?.name ?? '', spread: Number.isFinite(o.spread) ? o.spread : null, total: Number.isFinite(o.overUnder) ? o.overUnder : null, h: ml('home'), a: ml('away') };
+}
+
 export function parseEvent(e) {
   const c = e.competitions[0];
   const h = c.competitors.find(x => x.homeAway === 'home');
@@ -36,6 +50,7 @@ export function parseEvent(e) {
   return {
     id: e.id, date: e.date, state: st.state, done: !!st.completed, detail: st.shortDetail ?? '',
     h: h.team.abbreviation, a: a.team.abbreviation, hs: Number(h.score) || 0, as: Number(a.score) || 0, note,
+    odds: st.state === 'pre' ? parseOdds(c.odds) : undefined,
     // La finale de la NBA Cup ne compte ni au classement ni dans les statistiques.
     counts: type === 2 && !/cup.*(championship|final$)/i.test(note.replace(/semi-?finals?|quarter-?finals?/gi, '')),
   };
@@ -88,19 +103,24 @@ export async function update({ full = true, log = console.log } = {}) {
     const { events = [] } = await get(`/scoreboard?limit=500&dates=${d}`);
     for (const e of events) {
       const g = parseEvent(e);
-      if (g) games.set(g.id, { ...g, box: old.get(g.id)?.box });
+      const o = old.get(e.id);
+      // Une fois le match lancé, on garde les cotes d'avant-match.
+      if (g) games.set(g.id, { ...g, odds: g.odds ?? o?.odds, oddsDone: o?.oddsDone, box: o?.box });
       else games.delete(e.id);
     }
   }
 
-  const todo = [...games.values()].filter(g => g.done && !g.box);
+  const todo = [...games.values()].filter(g => g.done && (!g.box || !g.oddsDone));
   let failed = 0, n = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let g; (g = todo.pop());) {
       try {
-        const { rows, players } = parseBox(await get(`/summary?event=${g.id}`));
+        const s = await get(`/summary?event=${g.id}`);
+        const { rows, players } = parseBox(s);
         if (!rows.length) throw new Error('feuille de match vide');
         g.box = rows;
+        g.odds = parseOdds(s.pickcenter) ?? g.odds ?? null;
+        g.oddsDone = 1;
         Object.assign(db.players, players);
         if (++n % 100 === 0) log(`${n} feuilles de match…`);
       } catch (e) { failed++; log(`Match ${g.id} ignoré, nouvel essai à la prochaine mise à jour : ${e.message}`); }
@@ -111,10 +131,15 @@ export async function update({ full = true, log = console.log } = {}) {
   db.injuries = await get('/injuries').then(parseInjuries).catch(e => { log(`Blessures non actualisées : ${e.message}`); return db.injuries ?? {}; });
 
   db.games = [...games.values()].sort((x, y) => x.date.localeCompare(y.date) || x.id.localeCompare(y.id));
+  // Bilan du modèle sur la saison, calculé ici une fois pour toutes les visites.
+  if (full || n || !db.track) {
+    db.track = backtest(db);
+    for (const l of Object.values(db.track.last)) l.list = l.list.map(({ id, team, g, k, t, p, value, ok }) => ({ id, team, g: g.id, k, t, p: Math.round(100 * p) / 100, value, ok }));
+  }
   db.updated = new Date().toISOString();
   await mkdir(new URL('.', FILE), { recursive: true });
   // Un match par ligne ; écriture atomique pour qu'un visiteur ne lise jamais un fichier tronqué.
-  const json = `{"season":${season},"updated":"${db.updated}","injuries":${JSON.stringify(db.injuries)},"players":${JSON.stringify(db.players)},"games":[\n${db.games.map(g => JSON.stringify(g)).join(',\n')}\n]}`;
+  const json = `{"season":${season},"updated":"${db.updated}","track":${JSON.stringify(db.track)},"injuries":${JSON.stringify(db.injuries)},"players":${JSON.stringify(db.players)},"games":[\n${db.games.map(g => JSON.stringify(g)).join(',\n')}\n]}`;
   const tmp = new URL('./season.tmp', FILE);
   await writeFile(tmp, json);
   await rename(tmp, FILE);
