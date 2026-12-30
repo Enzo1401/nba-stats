@@ -1,6 +1,6 @@
 import { build, average, teamSpan, hits, floor80, valueOf, leaders, playerForm, line, total, TEAMS } from './stats.js';
 import { refresh, get, parseEvent, parseMatch } from './live.js';
-import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, bargains, chanceNow, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
+import { trained, project, atLeast, defFactor, doubts, predictGame, marketHome, winner, teamTicket, ticketCheck, TICKET_MIN, bargains, evening, settle, settleTicket, need, blend, implied, verdict } from './model.js';
 
 const VERSION = new URL(import.meta.url).searchParams.get('v');
 const main = document.getElementById('main'), tip = document.getElementById('tip');
@@ -49,20 +49,23 @@ const court = `<svg class="court" viewBox="0 0 1200 600" preserveAspectRatio="xM
 
 // « 4:32 - 2nd » chez ESPN devient « 2e quart-temps, 4:32 ».
 const quarter = q => (q > 5 ? `${q - 4}e prolongation` : q === 5 ? 'Prolongation' : q === 1 ? '1er quart-temps' : `${q}e quart-temps`);
-function clock(detail) {
+function clock(detail, short) {
   if (/half/i.test(detail)) return 'Mi-temps';
   const m = detail.match(/^(?:End of |([\d:.]+) - )(\d)?(OT)?/i);
   if (!m || !(m[2] || m[3])) return detail;
   const q = m[3] ? 4 + Number(m[2] ?? 1) : Number(m[2]);
+  if (short) return `${m[1] ? '' : 'Fin '}${q > 4 ? 'P' + (q - 4) : 'Q' + q}${m[1] ? ' ' + m[1] : ''}`;
   return m[1] ? `${quarter(q)}, ${m[1]}` : `Fin : ${quarter(q)}`;
 }
 // Affiche d'un match, suivie de son heure ou de son score en direct.
 const liveText = g => `${g.as}-${g.hs}, ${clock(g.detail)}`;
 const where = g => `${g.a} à ${g.h}${g.state === 'pre' ? `, ${hour(g.date)}` : g.state === 'in' ? ` · <b class="live" data-live="${esc(g.id)}">${esc(liveText(g))}</b>` : ''}`;
+// Texte complet, et sa version courte pour les petites cartes de l'accueil sur téléphone.
+const both = (a, b) => `<span class="lg">${a}</span><span class="sm">${b}</span>`;
 function gameCard(g) {
-  const row = (t, s, o) => `<div class="${g.done && s < o ? 'lose' : ''}">${logo(t)}<span>${TEAMS[t].name}</span>${g.state === 'pre' ? `<small class="rec">${L.teams[t].w}-${L.teams[t].l}</small>` : `<b>${s}</b>`}</div>`;
+  const row = (t, s, o) => `<div class="${g.done && s < o ? 'lose' : ''}">${logo(t)}<span>${both(TEAMS[t].name, t)}</span>${g.state === 'pre' ? `<small class="rec">${L.teams[t].w}-${L.teams[t].l}</small>` : `<b>${s}</b>`}</div>`;
   const mk = marketHome(g.odds);
-  const st = g.state === 'pre' ? hour(g.date) + (mk == null ? '' : ` · ${TEAMS[mk >= .5 ? g.h : g.a].name} favoris à ${pc(Math.max(mk, 1 - mk))}`) : g.state === 'in' ? `<span class="live">En direct · ${esc(clock(g.detail))}</span>` : g.detail.includes('OT') ? 'Terminé après prolongation' : 'Terminé';
+  const st = g.state === 'pre' ? hour(g.date) + (mk == null ? '' : ` · ${(t => both(`${TEAMS[t].name} favoris à`, t))(mk >= .5 ? g.h : g.a)} ${pc(Math.max(mk, 1 - mk))}`) : g.state === 'in' ? `<span class="live">${both(`En direct · ${esc(clock(g.detail))}`, esc(clock(g.detail, true)))}</span>` : g.detail.includes('OT') ? both('Terminé après prolongation', 'Après prol.') : 'Terminé';
   const body = `${row(g.a, g.as, g.hs)}${row(g.h, g.hs, g.as)}<span class="st">${st}${g.note ? ' · ' + esc(g.note) : ''}</span>`;
   return `<a class="game" href="#match-${esc(g.id)}">${body}</a>`;
 }
@@ -140,18 +143,19 @@ function home() {
   const hot = [...L.list].sort((a, b) => b.form - a.form), b = hot[0], max = Math.max(1, b.form);
   const reg = L.pl.filter(p => p.regular && p.missed < 5).sort((x, y) => y.form - x.form);
   const flist = ps => `<ol class="rank" style="margin-top:10px">${ps.map(p => `<li>${playerLink(p, `${p.team} · ${f1(p.l5.pts)} pts sur 5 matchs (saison : ${f1(p.avg.pts)})`)}<span class="v">${sg(p.form)}</span></li>`).join('')}</ol>`;
-  const live = db.games.filter(g => g.state === 'in');
-  const last = evening(db.games.findLast(g => g.state !== 'pre')?.date ?? Date.now());
-  const up = db.games.filter(g => g.state === 'pre' && new Date(g.date) > Date.now() - 36e5);
-  const coming = up.filter(g => evening(g.date) === evening(up[0].date));
-  const recent = live.length ? live : db.games.filter(g => evening(g.date) === last && g.state !== 'pre');
-  const night = upcoming(), tonight = night.filter(g => evening(g.date) === evening(night[0].date));
-  return `<div class="hero band">${court}<div class="split"><div><h1>${tname(b.id)}, équipe la plus en forme</h1>
+  const next = nextGame(), cur = next && evening(next.date), tonight = db.games.filter(g => evening(g.date) === cur);
+  const count = s => tonight.filter(g => g.state === s).length, [now, pre, post] = ['in', 'pre', 'post'].map(count);
+  const last = db.games.findLast(g => g.state === 'post' && evening(g.date) !== cur), recent = last ? db.games.filter(g => evening(g.date) === evening(last.date) && g.state === 'post') : [];
+  const bet = tonight.filter(g => g.counts), tk = cur && ticketOf(cur, bet), when = cur === evening(new Date().toISOString());
+  return `${cur ? `<div class="hero band">${court}<h1>${when ? `Ce soir, ${plural(tonight.length, 'match')}` : `Soirée du ${long(cur)}`}</h1>
+    <p class="sub">${when ? long(cur).replace(/^./, c => c.toUpperCase()) : plural(tonight.length, 'match')}. ${now || post ? [now && `${now} en direct`, pre && `${pre} à venir`, post && plural(post, 'terminé')].filter(Boolean).join(', ') : `Premier coup d’envoi à ${hour(tonight[0].date)}`}.</p></div>
+  <section class="band"><div class="games mini">${tonight.map(gameCard).join('')}</div></section>
+  ${tk.ticket.length > 1 ? `<section class="band soft"><div class="head"><h2>Ticket équipes</h2><a class="link" href="#paris">Toutes les prédictions</a></div><div class="cols2">${ticketCard(tk)}</div></section>` : ''}
+  ${bet.some(g => g.state === 'pre') ? `<section class="band"><div class="head"><h2>Joueurs en grande forme</h2><a class="link" href="#paris">Tous les joueurs en forme</a></div>${formCards(bet.filter(g => g.state === 'pre'))}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>` : ''}` : ''}
+  <div class="hero band">${court}<div class="split"><div><h2>${tname(b.id)}, équipe la plus en forme</h2>
     <p class="sub">${b.l10.replace('-', ' victoires et ')} défaite${b.last.length - b.l10w > 1 ? 's' : ''} sur ses ${b.last.length} derniers matchs, avec un écart moyen de ${sg(b.l10diff)} points.</p></div>
     <div><div class="heat">${hot.slice(0, 8).map(t => `<a href="#equipe-${t.id}">${logo(t.id)}<b>${TEAMS[t.id].name} · ${t.l10}</b><i style="width:${Math.max(0, 100 * t.form / max)}%"></i><span class="val">${sg(t.form)}</span></a>`).join('')}</div></div></div></div>
-  ${tonight.length ? `<section class="band"><div class="head"><h2>Joueurs en grande forme, soirée du ${long(evening(tonight[0].date))}</h2><a class="link" href="#paris">Prédictions et ticket</a></div>${formCards(tonight)}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>` : ''}
-  ${coming.length ? `<section class="band soft"><div class="head"><h2>Prochains matchs, soirée du ${long(evening(coming[0].date))}</h2><a class="link" href="#matchs">Calendrier</a></div><div class="games">${coming.map(gameCard).join('')}</div><p class="note" style="margin-top:14px">Ouvrez un match pour comparer les équipes et la forme de leurs joueurs.</p></section>` : ''}
-  <section class="band"><div class="head"><h2>${live.length ? 'En direct' : 'Derniers matchs, soirée du ' + long(last)}</h2><a class="link" href="#matchs">Tous les matchs</a></div><div class="games">${recent.map(gameCard).join('')}</div></section>
+  ${recent.length ? `<section class="band"><div class="head"><h2>Résultats du ${long(evening(last.date))}</h2><a class="link" href="#matchs">Tous les matchs</a></div><div class="games mini">${recent.map(gameCard).join('')}</div></section>` : ''}
   <section class="band soft"><div class="head"><h2>Les meilleurs de la saison</h2><a class="link" href="#joueurs">Tous les joueurs</a></div><div class="cols3 swipe">
     ${topList('Points', 'pts', f1)}${topList('Rebonds', 'reb', f1)}${topList('Passes décisives', 'ast', f1)}${topList('Interceptions', 'stl', f1)}${topList('Contres', 'blk', f1)}${topList('Adresse à trois points', 'tpp', pct)}</div></section>
   <section class="band"><div class="cols2"><div><h2>Joueurs en feu</h2>${flist(reg.slice(0, 6))}</div><div><h2>Joueurs en difficulté</h2>${flist(reg.slice(-6).reverse())}</div></div></section>
@@ -159,11 +163,13 @@ function home() {
     <div><h2>Comment la forme est calculée</h2><p style="margin-top:12px"><b>Équipe</b> : écart de points moyen sur les 10 derniers matchs, corrigé du niveau des adversaires. Zéro correspond à une équipe moyenne.</p><p style="margin-top:12px"><b>Joueur</b> : évaluation des 5 derniers matchs (Game Score de John Hollinger) moins sa moyenne de la saison. Seuls comptent les joueurs réguliers, à au moins 20 minutes par match.</p></div></div></section>`;
 }
 
+// Prochain match, ou match en cours : il désigne la soirée à montrer.
+const nextGame = () => db.games.find(g => g.state !== 'post' && new Date(g.date) > Date.now() - 6 * 36e5);
 // Un match de 1 h du matin appartient à la soirée de la veille, comme sur la page Paris.
 function games() {
   const days = [...new Set(db.games.map(g => evening(g.date)))];
   if (!days.length) return '<p class="wait">Aucun match au calendrier.</p>';
-  const tonight = evening(new Date().toISOString()), next = db.games.find(g => g.state !== 'post' && new Date(g.date) > Date.now() - 6 * 36e5);
+  const tonight = evening(new Date().toISOString()), next = nextGame();
   const cur = days.includes(ui.day) ? ui.day : next ? evening(next.date) : days.at(-1), i = days.indexOf(cur), from = Math.max(0, i - 10);
   return [`<section class="band"><div class="head"><h1>Soirée du ${long(cur)}</h1><label class="pick">Autre date<input type="date" id="date" value="${cur}" min="${days[0]}" max="${days.at(-1)}"></label></div>
     <div class="days" role="group" aria-label="Choisir une soirée">${days.slice(from, i + 11).map(d => { const [w, n, m] = [{ weekday: 'short' }, { day: 'numeric' }, { month: 'short' }].map(o => day(d + 'T12:00', o)); return `<button type="button" data-day="${d}" aria-pressed="${d === cur}"><small>${d === tonight ? 'Ce soir' : w}</small><b>${n}</b><small>${m}</small></button>`; }).join('')}</div>
@@ -305,18 +311,21 @@ const legsOf = (e, legs) => legs.map(l => ({ ...l, ...settle(l, G, Date.now(), e
 const oddsOf = legs => (legs.every(l => l.o) ? legs.reduce((a, l) => a * l.o, 1) : null);
 // Cote Betclic actuelle d'une victoire, tant que le match n'a pas commencé.
 const betclicOf = l => { const g = G.get(l.g); return l.k === 'win' && g?.state === 'pre' && g.betclic ? (g.h === l.team ? g.betclic.h : g.betclic.a) : null; };
+const ticketOf = (night, gs) => { const pub = H.findLast(e => e.night === night && e.wins); return { night, pub, skip: pub?.skip, ticket: teamTicket(pub?.wins ?? gs.map(winner).filter(Boolean)) }; };
+// Pourquoi le site ne propose rien : l'avis du moment, ou celui figé avant la soirée.
+const SKIP = { chances: p => `Les deux équipes les plus probables n’ont que ${pc(p)} de chances de gagner toutes les deux. Le site en demande au moins ${pc(TICKET_MIN)}.`, cote: (p, o) => `Betclic paie trop peu pour le risque : 10 € misés en rendent ${f2(10 * p * o)} € en moyenne.` };
 function ticketCard(e) {
-  const legs = legsOf(e, e.ticket).map(l => (betclicOf(l) && G.get(l.g).betclic.home ? { ...l, p: chanceNow(G.get(l.g), l.team) } : l)), p = legs.reduce((a, l) => a * l.p, 1), st = settleTicket(legs), o = oddsOf(legs);
-  const mineOdds = legs.map(betclicOf), bc = mineOdds.every(Boolean) ? mineOdds.reduce((a, x) => a * x, 1) : null;
-  return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3>${stTag(st)}</div>${legs.map(l => {
+  const base = legsOf(e, e.ticket), open = base.every(l => l.k === 'win' && G.get(l.g)?.state === 'pre'), c = open ? ticketCheck(base, G) : { legs: base, p: base.reduce((a, l) => a * l.p, 1) };
+  const { legs, p, odds: bc, skip } = c, st = settleTicket(legs), o = oddsOf(legs), off = skip || e.skip;
+  return `<article class="ticket${off ? ' off' : ''}"><div class="head"><h3>${off ? `Pas de ticket pour le ${long(e.night)}` : `Soirée du ${long(e.night)}`}</h3>${off ? '' : stTag(st)}</div>${off ? `<p>${skip ? SKIP[skip](p, bc) : 'Avant la soirée, les chances ou la cote étaient trop basses. Cet avis est figé.'}</p><p class="note" style="margin-top:12px">Les deux victoires les plus probables, pour information :</p>` : ''}${legs.map(l => {
     const g = G.get(l.g), warn = l.st === 'wait' && warnOf(l);
     return `<div class="leg"><span>${betWho(l, g ? where(g) : 'Match déplacé')}${warn ? `<small class="warn">${warn}</small>` : ''}</span><span>${betName(l)}<small>${l.st === 'void' ? 'N’a pas joué' : l.value != null ? `<a class="link" href="#match-${esc(l.g)}">Réalisé : ${l.value}</a>` : `${pc(l.p)}${betclicOf(l) ? `, Betclic ${f2(betclicOf(l))}` : l.o ? `, cote ${f2(l.o)}` : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
-  }).join('')}<p class="tot">Ensemble : <b>${pc(p)}</b> de chances${bc ? `, Betclic <b>${f2(bc)}</b>` : o ? `, cote du marché <b>${f2(o)}</b>` : ''}, cote minimale <b>${f2(minOdds(p))}</b></p>${bc ? `<p>${vTag(verdict(p * bc))} ${p * bc >= 1 ? 'Betclic paie assez pour ce risque.' : `Betclic paie trop peu : 10 € misés en rendent ${f2(10 * p * bc)} € en moyenne.`}</p>` : ''}</article>`;
+  }).join('')}<p class="tot">Ensemble : <b>${pc(p)}</b> de chances${bc ? `, Betclic <b>${f2(bc)}</b>` : o ? `, cote du marché <b>${f2(o)}</b>` : ''}, cote minimale <b>${f2(minOdds(p))}</b></p>${bc && !off ? `<p>${vTag(verdict(p * bc))} Betclic paie assez pour ce risque.</p>` : ''}</article>`;
 }
 // Une soirée de vainqueurs : pas un combiné, chaque match compte seul.
 function nightCard(e) {
   const legs = legsOf(e, e.wins), [w, n] = tally(legs.map(l => l.st));
-  return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3><span class="tag">${n ? `${w} sur ${n}` : 'En attente'}</span></div><p class="note">Ticket : ${teamTicket(e.wins).map(l => TEAMS[l.team].name).join(' + ')} ${stTag(settleTicket(legsOf(e, teamTicket(e.wins))))}</p>${legs.map(l => {
+  return `<article class="ticket"><div class="head"><h3>Soirée du ${day(e.night + 'T12:00', { weekday: 'long', day: 'numeric', month: 'long' })}</h3><span class="tag">${n ? `${w} sur ${n}` : 'En attente'}</span></div><p class="note">${e.skip ? 'Pas de ticket proposé. Pour information, ' : 'Ticket : '}${teamTicket(e.wins).map(l => TEAMS[l.team].name).join(' + ')} ${stTag(settleTicket(legsOf(e, teamTicket(e.wins))))}</p>${legs.map(l => {
     const g = G.get(l.g);
     return `<div class="leg"><span>${teamLink(l.team, g ? where(g) : 'Match déplacé')}</span><span><b class="bet">${pc(l.p)}</b><small>${l.value ? `<a class="link" href="#match-${esc(l.g)}">${l.value}</a>` : `cote ${f2(l.o)}${l.by === 'Betclic' ? ' Betclic' : ''}`}</small></span>${l.st === 'wait' ? '' : `<i class="dot ${l.st}" role="img" aria-label="${ST[l.st][1]}">${{ ok: '✓', ko: '✗', void: '–' }[l.st]}</i>`}</div>`;
   }).join('')}</article>`;
@@ -330,7 +339,7 @@ function historyPage() {
   const k = (h, legs) => { const [w, n] = tally(legs.map(l => l.st)), m = money(legs); return [h, n ? pc(w / n) : '–', n ? `${w} sur ${n}${m == null ? '' : `, 10 € misés en rendent ${f2(10 * m)}`}` : 'Premiers résultats à venir']; };
   const tk = tally(old.map(e => settleTicket(legsOf(e, e.ticket))));
   return `<div class="hero band">${court}<h1>Historique</h1><p class="sub">Les vainqueurs probables sont enregistrés avant les matchs, puis plus modifiés. Les erreurs restent affichées.</p></div>
-    <section class="band"><div style="margin-bottom:24px">${tabs(BET_TABS, 'historique')}</div>${kpis([k('Vainqueurs probables', done.flatMap(e => legsOf(e, e.wins))), (() => { const s = tally(done.map(e => settleTicket(legsOf(e, teamTicket(e.wins))))); return ['Tickets équipes', s[1] ? pc(s[0] / s[1]) : '–', s[1] ? `${s[0]} sur ${s[1]} passés` : 'Premiers résultats à venir']; })(), k('Cotes Betclic généreuses', done.flatMap(e => legsOf(e, e.good))), ...(old.length ? [['Anciens tickets joueurs', tk[1] ? pc(tk[0] / tk[1]) : '–', tk[1] ? `${tk[0]} sur ${tk[1]} passés` : 'En attente']] : [])])}
+    <section class="band"><div style="margin-bottom:24px">${tabs(BET_TABS, 'historique')}</div>${kpis([k('Vainqueurs probables', done.flatMap(e => legsOf(e, e.wins))), (() => { const s = tally(done.filter(e => !e.skip).map(e => settleTicket(legsOf(e, teamTicket(e.wins))))), no = done.filter(e => e.skip).length; return ['Tickets équipes', s[1] ? pc(s[0] / s[1]) : '–', (s[1] ? `${s[0]} sur ${s[1]} passés` : 'Premiers résultats à venir') + (no ? `, ${plural(no, 'soir')} sans ticket` : '')]; })(), k('Cotes Betclic généreuses', done.flatMap(e => legsOf(e, e.good))), ...(old.length ? [['Anciens tickets joueurs', tk[1] ? pc(tk[0] / tk[1]) : '–', tk[1] ? `${tk[0]} sur ${tk[1]} passés` : 'En attente']] : [])])}
       <p class="note" style="margin-top:14px">Attendez au moins une centaine de matchs avant de juger.</p>
       <h2 style="margin:36px 0 14px">Soirée par soirée</h2>${done.length ? `<div class="tickets">${done.map(nightCard).join('')}</div>` : '<p class="note">La première soirée sera enregistrée dans les 12 heures avant ses matchs.</p>'}</section>
     ${old.length ? `<section class="band soft"><h2>Anciens tickets joueurs</h2><p class="note" style="margin:8px 0 14px">Proposés le 29 décembre 2026, avant que le site ne laisse chacun composer ses paris sur les joueurs.</p><div class="tickets">${old.map(ticketCard).join('')}</div></section>` : ''}`;
@@ -414,11 +423,11 @@ function bets() {
   const up = upcoming(), gs = up.filter(g => evening(g.date) === evening(up[0].date)), tr = db.track;
   if (!gs.length) return '<p class="wait">Aucun match de saison régulière à venir pour le moment.</p>';
   if (!gs.some(g => g.id === ui.fgame)) ui.fgame = '';
-  const night = evening(gs[0].date), pub = H.findLast(e => e.night === night && e.wins), t = teamTicket(pub?.wins ?? gs.map(winner).filter(Boolean)), bt = tr?.ticket;
+  const night = evening(gs[0].date), tk = ticketOf(night, gs), pub = tk.pub, bt = tr?.ticket, ev = tr?.every;
   const [n, ft] = formTable(gs), has = gs.some(g => g.betclic);
   return [`<div class="hero band">${court}<h1>Prédictions, soirée du ${long(night)}</h1><p class="sub">Un ticket d’équipes et les joueurs en grande forme, sur ${plural(gs.length, 'match')}.</p></div>
     ${jump([['s-ticket', 'Ticket'], ['s-forme', 'Joueurs en forme'], ['s-stat', 'Par statistique'], ['s-win', 'Victoires'], ['mon-ticket', 'Vérifier mon ticket']])}
-    <section class="band soft" id="s-ticket"><div class="head"><h2>Ticket équipes</h2>${tabs(BET_TABS, 'paris')}</div><div class="cols2">${t.length > 1 ? ticketCard({ night, ticket: t }) : '<p class="note">Les cotes de la soirée ne sont pas encore publiées.</p>'}<div><p>Les deux victoires les plus probables de la soirée. ${pub ? `Enregistré le ${day(pub.at, { day: 'numeric', month: 'long' })} à ${hour(pub.at)} et figé depuis.` : 'Version provisoire, figée dans les 12 heures avant le premier match.'}</p>${bt?.n ? `<p style="margin-top:12px">Rejoué depuis le début de la saison, ce ticket est passé ${bt.hit} fois sur ${bt.n}, soit ${pc(bt.hit / bt.n)}. 10 € misés chaque soir en rendaient ${f2(10 * bt.back / bt.n)} € en moyenne.</p>` : ''}<p style="margin-top:12px">Ne le jouez que si la cote totale de votre bookmaker atteint la cote minimale.${db.betclicAt ? ` Cotes Betclic relevées à ${hour(db.betclicAt)}.` : ''}</p></div></div></section>
+    <section class="band soft" id="s-ticket"><div class="head"><h2>Ticket équipes</h2>${tabs(BET_TABS, 'paris')}</div><div class="cols2">${tk.ticket.length > 1 ? ticketCard(tk) : '<p class="note">Les cotes de la soirée ne sont pas encore publiées.</p>'}<div><p>Les deux victoires les plus probables de la soirée, seulement si elles ont ensemble au moins ${pc(TICKET_MIN)} de chances et si Betclic paie assez. ${pub ? `Enregistré le ${day(pub.at, { day: 'numeric', month: 'long' })} à ${hour(pub.at)} et figé depuis.` : 'Version provisoire, figée dans les 12 heures avant le premier match.'}</p>${ev?.n && bt.n ? `<p style="margin-top:12px">Rejoué depuis le début de la saison avec la règle des ${pc(TICKET_MIN)} : ${plural(bt.n, 'soir')} joués, ${pc(bt.hit / bt.n)} de tickets passés, ${f2(10 * bt.back / bt.n)} € rendus pour 10 € misés, aux cotes du marché. En jouant les ${ev.n} soirs : ${pc(ev.hit / ev.n)} et ${f2(10 * ev.back / ev.n)} €. C’est trop peu de soirs pour promettre un gain.</p>` : ''}<p style="margin-top:12px">Ne le jouez que si la cote totale de votre bookmaker atteint la cote minimale.${db.betclicAt ? ` Cotes Betclic relevées à ${hour(db.betclicAt)}.` : ''}</p></div></div></section>
     <section class="band" id="s-forme"><div class="head"><h2>Joueurs en grande forme</h2><span class="note">${plural(inForm(gs).length, 'joueur')}</span></div>${formCards(gs, 30)}<p class="note" style="margin-top:14px">${FORM_NOTE}</p></section>
     <section class="band soft" id="s-stat"><h2>Par statistique</h2><div class="filters" style="margin-top:14px"><label>Statistique<select id="fstat">${statOptions(ui.fstat)}</select></label><label>Match<select id="fgame">${options([['', 'Toute la soirée'], ...gs.map(g => [g.id, `${TEAMS[g.a].name} à ${TEAMS[g.h].name}`])], ui.fgame)}</select></label></div>
       ${n ? ft : '<p class="wait">Aucun joueur au-dessus de sa moyenne avec ces filtres.</p>'}
@@ -737,7 +746,8 @@ async function live() {
 function redraw() {
   const boxes = () => [...main.querySelectorAll('.scroll,.swipe,.days')], at = boxes().map(e => e.scrollLeft);
   render();
-  boxes().forEach((e, i) => { e.scrollLeft = at[i] ?? 0; });
+  // Au premier affichage il n'y a rien à retrouver : la page garde la place qu'elle a choisie.
+  boxes().forEach((e, i) => { if (at[i] != null) e.scrollLeft = at[i]; });
 }
 // Retour arrière : on retrouve la page là où on l'avait laissée. Toute nouvelle page s'ouvre en haut.
 history.scrollRestoration = 'manual';

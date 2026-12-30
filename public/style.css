@@ -167,6 +167,10 @@ section[id]{scroll-margin-top:48px}
 .pop{display:inline-block;animation:pop .6s cubic-bezier(.16,1,.3,1)}.feed .new{animation:fresh 2.4s ease-out}
 @media(prefers-reduced-motion:reduce){.pop,.feed .new{animation:none}}
 @media(max-width:600px){.board{grid-template-columns:minmax(0,1fr);gap:6px}.board .logo{width:36px;height:36px;font-size:14px}.board b{font-size:52px}.board a{font-size:27px}.quarters{width:100%}.quarters th,.quarters td{padding-inline:6px}}
+/* Petites cartes de match, deux par ligne sur téléphone. */
+.sm{display:none}.ticket.off{border-top-color:var(--line)}
+@media(max-width:860px){.mini{grid-template-columns:repeat(2,minmax(0,1fr))}.mini .lg{display:none}.mini .sm{display:inline}.mini .game{padding:10px 12px}.mini .st{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+
 /* Encoche et barre d'état : rien ne passe dessous, même en défilant.
    iOS 26 floute le haut de la page, sauf si un vrai élément fixe, opaque et haut de plus de 10 points l'occupe : c'est .cap
    (un ::before ne compte pas). Par sûreté, l'en-tête commence aussi sous les 33 points que ce flou peut couvrir.

@@ -101,7 +101,7 @@ export const blend = (p, market) => (market == null ? p : .2 * p + .8 * market);
 export const evening = d => new Date(Date.parse(d) - 10 * 36e5).toISOString().slice(0, 10); // soirée américaine
 // Qui voit juste le vainqueur, du modèle ou du marché ? Saison rejouée sans jamais utiliser un résultat futur.
 export function backtest(db, warm = 100) {
-  const S = newState(db.players), res = { games: 0, model: 0, market: 0, ticket: { n: 0, hit: 0, back: 0 } }, nights = new Map();
+  const S = newState(db.players), res = { games: 0, model: 0, market: 0, ticket: { n: 0, hit: 0, back: 0 }, every: { n: 0, hit: 0, back: 0 } }, nights = new Map();
   let seen = 0;
   for (const g of db.games) {
     if (!g.counts || !g.done || !g.box) continue;
@@ -117,8 +117,11 @@ export function backtest(db, warm = 100) {
   for (const wins of nights.values()) {
     const t = teamTicket(wins);
     if (t.length < 2) continue;
-    res.ticket.n++;
-    if (t.every(x => x.ok)) { res.ticket.hit++; res.ticket.back += t.reduce((a, x) => a * x.o, 1); }
+    // `every` : joué tous les soirs ; `ticket` : seulement les soirs où il a assez de chances.
+    for (const r of likely(t[0].p * t[1].p) ? [res.every, res.ticket] : [res.every]) {
+      r.n++;
+      if (t.every(x => x.ok)) { r.hit++; r.back += t.reduce((a, x) => a * x.o, 1); }
+    }
   }
   return res;
 }
@@ -136,6 +139,17 @@ export function winner(g) {
 }
 // Ticket équipes : les deux vainqueurs les plus probables. À trois et plus, il passe moins d'un soir sur deux.
 export const teamTicket = wins => [...wins].sort((a, b) => b.p - a.p).slice(0, 2);
+// Le ticket n'est proposé que s'il a au moins 60 % de chances, et si Betclic, quand on a ses cotes, paie assez pour ce risque.
+export const TICKET_MIN = .6;
+const likely = p => Math.round(100 * p) >= 100 * TICKET_MIN;
+export function ticketCheck(legs, G) {
+  const now = legs.map(l => {
+    const g = G.get(l.g), o = g?.betclic?.[g.h === l.team ? 'h' : 'a'] ?? null;
+    return { ...l, p: o && g.betclic.home ? chanceNow(g, l.team) : l.p, bc: o };
+  });
+  const p = now.reduce((a, l) => a * l.p, 1), odds = now.every(l => l.bc) ? now.reduce((a, l) => a * l.bc, 1) : null;
+  return { legs: now, p, odds, skip: !likely(p) ? 'chances' : odds && p * odds < 1 ? 'cote' : null };
+}
 // Chances d'une équipe à comparer aux cotes Betclic. Celles-ci sont relues moins souvent que le marché : si le marché a
 // bougé entre-temps, on garde l'estimation la plus basse, sinon chaque nouvelle ferait apparaître une fausse bonne cote.
 export function chanceNow(g, team) {
@@ -157,7 +171,9 @@ export function publish(history, db, now = Date.now()) {
   if (history.some(e => e.night === night && e.wins) || gs.some(g => g.state !== 'pre') || first <= now || first - now > 12 * 36e5) return null;
   const round = x => ({ ...x, p: Math.round(1000 * x.p) / 1000 });
   const wins = gs.map(winner).filter(Boolean).map(round);
-  return wins.length ? { night, at: new Date(now).toISOString(), wins, good: gs.flatMap(bargains).map(round) } : null;
+  if (!wins.length) return null;
+  const t = teamTicket(wins), skip = t.length > 1 ? ticketCheck(t, new Map(gs.map(g => [g.id, g]))).skip : 'chances';
+  return { night, at: new Date(now).toISOString(), wins, good: gs.flatMap(bargains).map(round), ...(skip && { skip }) };
 }
 
 // État d'un pari : 'ok', 'ko', 'wait' ou 'void' (joueur absent ou match annulé : le bookmaker rembourse).

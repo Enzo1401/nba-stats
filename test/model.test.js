@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, teamTicket, bargains, chanceNow, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
+import { cdf, atLeast, newState, learn, project, defFactor, backtest, winner, teamTicket, ticketCheck, bargains, chanceNow, marketHome, publish, settle, settleTicket, need, blend, implied, verdict } from '../public/model.js';
 
 test('lois de probabilité', () => {
   assert.ok(Math.abs(cdf(0) - .5) < 1e-6 && Math.abs(cdf(1.96) - .975) < 1e-3);
@@ -60,7 +60,18 @@ test('lignes et cotes du bookmaker', () => {
 });
 test('ticket équipes : les deux victoires les plus probables, bilan rejoué', () => {
   assert.deepEqual(teamTicket([{ team: 'A', p: .6 }, { team: 'B', p: .8 }, { team: 'C', p: .7 }]).map(x => x.team), ['B', 'C']);
-  const g = { ...games[0], odds: { h: 1.5, a: 2.8 } }, lost = { ...g, id: 'z', h: 'LAL', a: 'GS', hs: 10, as: 20, box: [] };
-  assert.deepEqual(backtest({ players, games: [g, { ...g, id: 'y', h: 'LAL', a: 'GS' }] }).ticket, { n: 1, hit: 1, back: 2.25 });
-  assert.deepEqual(backtest({ players, games: [g, lost] }).ticket, { n: 1, hit: 0, back: 0 });
+  const g = { ...games[0], odds: { h: 1.2, a: 5 } }, lost = { ...g, id: 'z', h: 'LAL', a: 'GS', hs: 10, as: 20, box: [] };
+  const run = (...games) => { const { ticket, every } = backtest({ players, games }); return [ticket, every]; };
+  assert.deepEqual(run(g, { ...g, id: 'y', h: 'LAL', a: 'GS' }), Array(2).fill({ n: 1, hit: 1, back: 1.44 }));
+  assert.deepEqual(run(g, lost), Array(2).fill({ n: 1, hit: 0, back: 0 }));
+  // moins de 60 % de chances : compté seulement dans « tous les soirs »
+  const even = { ...g, odds: { h: 1.5, a: 2.8 } };
+  assert.deepEqual(run(even, { ...even, id: 'y', h: 'LAL', a: 'GS' }), [{ n: 0, hit: 0, back: 0 }, { n: 1, hit: 1, back: 2.25 }]);
+});
+test('pas de ticket : chances trop faibles, ou Betclic qui paie trop peu', () => {
+  const g = (id, bet) => ({ id, h: 'BOS', a: 'NY', odds: { h: 1.25, a: 5 }, ...(bet && { betclic: { h: bet, a: 5, home: .8 } }) });
+  const check = (p, bet) => ticketCheck(['x', 'y'].map(id => ({ g: id, team: 'BOS', k: 'win', p })), new Map(['x', 'y'].map(id => [id, g(id, bet)]))).skip;
+  assert.deepEqual([check(.7), check(.8), check(.8, 1.2), check(.8, 1.3)], ['chances', null, 'cote', null]);
+  const db = bet => ({ games: [g('x', bet), { ...g('y', bet), h: 'LAL', a: 'GS' }].map(x => ({ ...x, date: '2026-12-02T00:00:00Z', state: 'pre', counts: true })) }), at = Date.UTC(2026, 11, 1, 20);
+  assert.deepEqual([publish([], db(1.2), at).skip, publish([], db(1.3), at).skip], ['cote', undefined]);
 });
