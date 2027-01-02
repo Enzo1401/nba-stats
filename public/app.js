@@ -684,10 +684,12 @@ async function scores(hot) {
   // Un match commence ou se termine : la page change de forme, et la feuille définitive est à lire.
   if (moved) { liveAt = 0; if (!main.contains(document.activeElement)) redraw(); tick(); }
 }
-let beating = false, again = false, beat, scoresAt = 0;
+// Une lecture coupée pendant la veille du téléphone peut ne jamais se terminer : passé ce délai, on n'attend plus sa fin.
+const STUCK = 25e3, stale = since => Date.now() - since > STUCK;
+let beating = 0, again = false, beat, scoresAt = 0;
 async function pulse() {
-  if (beating) { again = true; return; }
-  beating = true; again = false;
+  if (beating && !stale(beating)) { again = true; return; }
+  const mine = beating = Date.now(); again = false;
   try {
     const now = Date.now();
     if (db && !document.hidden) {
@@ -696,7 +698,8 @@ async function pulse() {
       await Promise.all([g && g.state !== 'pre' && (g.state === 'in' || !LV.has(g.id)) && follow(g), hot.length && now - scoresAt > 18e3 && (scoresAt = now, scores(hot))]);
     }
   } catch (e) { console.warn('Scores non relus :', e.message); }
-  beating = false;
+  if (beating !== mine) return;
+  beating = 0;
   clearTimeout(beat); beat = setTimeout(pulse, again ? 200 : 1e4);
 }
 const missing = () => '<p class="wait">Cette page n’existe pas ou plus. <a class="link" href="#accueil">Retour à l’accueil</a></p>';
@@ -818,10 +821,10 @@ found.addEventListener('click', e => { if (e.target.closest('a')) { find.blur();
 document.addEventListener('pointerdown', e => { if (!find.parentElement.contains(e.target)) found.hidden = true; });
 find.addEventListener('focus', () => { if (find.value) find.dispatchEvent(new Event('input')); });
 
-let timer, running = false;
+let timer, running = 0;
 async function tick() {
-  if (running) return;
-  running = true;
+  if (running && !stale(running)) return;
+  const mine = running = Date.now();
   try {
     // Ne pas redessiner pendant une saisie ou un tri au clavier.
     const busy = main.contains(document.activeElement);
@@ -833,10 +836,14 @@ async function tick() {
     console.error(e);
     if (!db) main.innerHTML = '<p class="wait">Les données ne sont pas encore prêtes. Le premier chargement prend quelques minutes ; la page s’actualisera toute seule.</p>';
   }
-  running = false;
+  if (running !== mine) return;
+  running = 0;
   clearTimeout(timer); timer = setTimeout(tick, db ? 60e3 : 5e3);
 }
 // Au retour sur l'onglet, on relit tout de suite.
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; checkVersion().then(() => newer && reload()); if (db) { tick(); pulse(); } });
+const wake = () => { if (document.hidden) return; checkVersion().then(() => newer && reload()); if (db) { tick(); pulse(); } };
+document.addEventListener('visibilitychange', wake);
+for (const e of ['pageshow', 'focus', 'online']) addEventListener(e, wake);
+setInterval(() => { if (running && stale(running)) tick(); if (beating && stale(beating)) pulse(); }, 5e3);
 tick();
 pulse();
